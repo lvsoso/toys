@@ -1,143 +1,114 @@
 <!DOCTYPE html>
 
 <html class="dark" lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_blank" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={darkMode:"class",theme:{extend:{colors:{"tertiary-fixed":"#ffdcbd","soft-crimson":"#E5534B","tertiary-container":"#ffb260","on-primary-fixed-variant":"#005142","tertiary-fixed-dim":"#ffb86e","on-background":"#dde4e0","on-secondary-fixed":"#191c21","surface-dim":"#0e1513","on-secondary-container":"#b6b8bf","tertiary":"#ffd7b2","background":"#0e1513","surface-container-high":"#242b29","secondary":"#c4c6cd","primary-container":"#38d9b8","surface-bright":"#333b38","secondary-fixed":"#e1e2e9","on-error":"#690005","whisper-divider":"#2A2F38","on-secondary-fixed-variant":"#44474c","surface-tint":"#3fdebc","primary-fixed":"#64fad8","cool-pewter":"#9BA3AF","deep-obsidian-slate":"#121417","on-tertiary-fixed":"#2c1600","on-tertiary-container":"#754400","error":"#ffb4ab","surface-container-highest":"#2f3634","charcoal-graphite":"#1A1D22","on-primary-container":"#005b4b","muted-slate":"#242830","outline-variant":"#3c4a45","inverse-primary":"#006b59","dim-graphite":"#646C79","surface-variant":"#2f3634","on-secondary":"#2e3036","inverse-surface":"#dde4e0","warm-amber":"#E5A93B","pure-alabaster":"#F4F6F8","outline":"#85948e","crisp-off-white":"#F0F2F5","surface-container":"#1a211f","on-tertiary-fixed-variant":"#693c00","electric-mint-cyan":"#38D9B8","surface-container-lowest":"#09100d","on-tertiary":"#492900","primary-fixed-dim":"#3fdebc","on-primary":"#00382d","on-primary-fixed":"#002019","secondary-fixed-dim":"#c4c6cd","inverse-on-surface":"#2b322f","on-error-container":"#ffdad6","on-surface-variant":"#bbcac4","surface-container-low":"#161d1b","surface":"#0e1513","secondary-container":"#46494f","primary":"#5ef6d3","on-surface":"#dde4e0","error-container":"#93000a"},borderRadius:{DEFAULT:"0.25rem",lg:"0.5rem",xl:"0.75rem",full:"9999px"},spacing:{"space-lg":"1rem","space-md":"0.75rem","space-sm":"0.5rem","space-xl":"1.5rem",margin:"1rem","space-xs":"0.25rem",gutter:"1rem"},fontFamily:{"ui-label":["\"Inter, SF Pro, PingFang SC, sans-serif\""],"section-title":["\"Inter, SF Pro, PingFang SC, sans-serif\""],"micro-badge":["\"Inter, SF Pro, PingFang SC, sans-serif\""],"panel-title":["\"Inter, SF Pro, PingFang SC, sans-serif\""],"code-inline":["\"JetBrains Mono, monospace\""],"user-prompt":["\"Inter, SF Pro, PingFang SC, sans-serif\""],"response-body":["\"Inter, SF Pro, PingFang SC, sans-serif\""]},fontSize:{"ui-label":["13px",{lineHeight:"18px",fontWeight:"500"}],"section-title":["13px",{lineHeight:"18px",fontWeight:"600"}],"micro-badge":["11px",{lineHeight:"14px",fontWeight:"500"}],"panel-title":["14px",{lineHeight:"20px",fontWeight:"600"}],"code-inline":["12px",{lineHeight:"16px",fontWeight:"400"}],"user-prompt":["13px",{lineHeight:"18px",fontWeight:"500"}],"response-body":["14px",{lineHeight:"22.4px",fontWeight:"400"}]}}}}</script></head><body class="bg-surface-container-lowest text-on-surface min-h-screen selection:bg-primary selection:text-on-primary relative overflow-hidden flex items-center justify-center"><div class="fixed inset-0 pointer-events-none z-0"><div class="absolute -top-[15%] left-1/2 -translate-x-1/2 w-[800px] h-[600px] rounded-full bg-primary/5 blur-[140px]"></div><div class="absolute bottom-[10%] right-[15%] w-[500px] h-[400px] rounded-full bg-electric-mint-cyan/5 blur-[160px]"></div><div class="absolute inset-0 bg-surface-dim/50 backdrop-blur-[80px]"></div></div><main class="relative z-10 w-full min-h-screen flex items-center justify-center p-space-lg"><div class="flex flex-col w-full items-center justify-center">
-<!-- macOS Spotlight-Inspired Quick Assistant Window -->
-<div class="w-full max-w-[580px] bg-deep-obsidian-slate/95 backdrop-blur-2xl rounded-2xl p-space-lg shadow-2xl relative flex flex-col gap-space-md transition-all duration-300">
-<!-- Hairline Ambient Inner Glow Overlay -->
-<div class="absolute inset-0 rounded-2xl pointer-events-none shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)]"></div>
-<!-- 1. Slim Icon-First Header (~40px) -->
-<header class="flex items-center justify-between h-[40px] px-space-xs select-none">
-<!-- Left: Identity & Ephemeral Badge -->
-<div class="flex items-center gap-2">
-<span class="material-symbols-outlined text-electric-mint-cyan text-[18px] leading-none" style="font-variation-settings: 'FILL' 1;">
-          auto_awesome
-        </span>
-<span class="font-panel-title text-panel-title text-crisp-off-white tracking-tight">
-          Assistant
-        </span>
-<span class="font-micro-badge text-micro-badge px-1.5 py-0.5 rounded-full bg-muted-slate text-cool-pewter ml-1">
-          临时
-        </span>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "secondary-fixed": "#e1e2e9", "on-secondary-fixed": "#191c21", "surface-tint": "#3fdebc", "tertiary-fixed-dim": "#ffb86e", "charcoal-graphite": "#1A1D22", "on-tertiary-fixed-variant": "#693c00", "inverse-on-surface": "#2b322f", "background": "#0e1513", "muted-slate": "#242830", "on-primary-fixed": "#002019", "primary": "#5ef6d3", "secondary-container": "#46494f", "on-surface": "#dde4e0", "surface-container": "#1a211f", "whisper-divider": "#2A2F38", "error": "#ffb4ab", "surface-container-low": "#161d1b", "inverse-primary": "#006b59", "on-secondary": "#2e3036", "crisp-off-white": "#F0F2F5", "inverse-surface": "#dde4e0", "primary-container": "#38d9b8", "on-secondary-container": "#b6b8bf", "dim-graphite": "#646C79", "on-primary-fixed-variant": "#005142", "on-tertiary-container": "#754400", "surface-variant": "#2f3634", "outline-variant": "#3c4a45", "pure-alabaster": "#F4F6F8", "error-container": "#93000a", "electric-mint-cyan": "#38D9B8", "tertiary-container": "#ffb260", "warm-amber": "#E5A93B", "on-tertiary-fixed": "#2c1600", "surface-dim": "#0e1513", "surface-container-lowest": "#09100d", "surface-container-highest": "#2f3634", "on-surface-variant": "#bbcac4", "secondary": "#c4c6cd", "on-error-container": "#ffdad6", "primary-fixed-dim": "#3fdebc", "outline": "#85948e", "tertiary": "#ffd7b2", "on-primary-container": "#005b4b", "tertiary-fixed": "#ffdcbd", "on-secondary-fixed-variant": "#44474c", "on-tertiary": "#492900", "cool-pewter": "#9BA3AF", "on-error": "#690005", "on-background": "#dde4e0", "on-primary": "#00382d", "soft-crimson": "#E5534B", "secondary-fixed-dim": "#c4c6cd", "surface-bright": "#333b38", "primary-fixed": "#64fad8", "surface": "#0e1513", "deep-obsidian-slate": "#121417", "surface-container-high": "#242b29" }, "borderRadius": { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, "spacing": { "gutter": "1rem", "margin": "1rem", "space-md": "0.75rem", "space-sm": "0.5rem", "space-lg": "1rem", "space-xs": "0.25rem", "space-xl": "1.5rem" }, "fontFamily": { "ui-label": [ "\"Inter, SF Pro, PingFang SC, sans-serif\"" ], "user-prompt": [ "\"Inter, SF Pro, PingFang SC, sans-serif\"" ], "response-body": [ "\"Inter, SF Pro, PingFang SC, sans-serif\"" ], "panel-title": [ "\"Inter, SF Pro, PingFang SC, sans-serif\"" ], "micro-badge": [ "\"Inter, SF Pro, PingFang SC, sans-serif\"" ], "section-title": [ "\"Inter, SF Pro, PingFang SC, sans-serif\"" ], "code-inline": [ "\"JetBrains Mono, monospace\"" ] }, "fontSize": { "ui-label": [ "13px", { "lineHeight": "18px", "fontWeight": "500" } ], "user-prompt": [ "13px", { "lineHeight": "18px", "fontWeight": "500" } ], "response-body": [ "14px", { "lineHeight": "22.4px", "fontWeight": "400" } ], "panel-title": [ "14px", { "lineHeight": "20px", "fontWeight": "600" } ], "micro-badge": [ "11px", { "lineHeight": "14px", "fontWeight": "500" } ], "section-title": [ "13px", { "lineHeight": "18px", "fontWeight": "600" } ], "code-inline": [ "12px", { "lineHeight": "16px", "fontWeight": "400" } ] } } } };</script></head><body class="bg-deep-obsidian-slate text-on-surface antialiased selection:bg-primary-container selection:text-on-primary-container"><main class="min-h-screen w-full flex items-center justify-center p-space-xl bg-deep-obsidian-slate relative overflow-hidden"><div class="flex flex-col w-full items-center justify-center relative">
+<!-- Ambient Backlight -->
+<div class="absolute w-[500px] h-[340px] bg-electric-mint-cyan/5 blur-[120px] rounded-full pointer-events-none -z-10"></div>
+<!-- Floating Spotlight Utility Window -->
+<div class="w-full max-w-[580px] bg-deep-obsidian-slate/95 backdrop-blur-xl rounded-[16px] shadow-[0_24px_70px_rgba(0,0,0,0.65),0_2px_12px_rgba(0,0,0,0.45)] ring-1 ring-whisper-divider overflow-hidden transition-all duration-200">
+<!-- Slim Icon-First Header -->
+<header class="h-[44px] px-space-lg flex items-center justify-between select-none">
+<!-- Left Branding Cluster -->
+<div class="flex items-center gap-space-sm">
+<svg class="w-4 h-4 text-electric-mint-cyan shrink-0" fill="currentColor" viewbox="0 0 24 24">
+<path d="M12 0L14.6 9.4L24 12L14.6 14.6L12 24L9.4 14.6L0 12L9.4 9.4L12 0Z"></path>
+</svg>
+<span class="font-panel-title text-panel-title tracking-tight text-crisp-off-white font-medium">lvsoso</span>
+<span class="px-2 py-[1px] bg-muted-slate rounded-full font-micro-badge text-micro-badge text-cool-pewter tracking-normal">临时</span>
 </div>
-<!-- Right: Two Ghost Action Buttons -->
-<div class="flex items-center gap-1">
-<button aria-label="New Chat" class="w-7 h-7 rounded-lg flex items-center justify-center text-cool-pewter hover:text-pure-alabaster hover:bg-muted-slate/70 active:scale-95 transition-all duration-150" type="button">
-<span class="material-symbols-outlined text-[17px]">
-            edit_square
-          </span>
+<!-- Right Ghost Controls -->
+<div class="flex items-center gap-space-xs">
+<button aria-label="新建对话" class="w-7 h-7 flex items-center justify-center rounded-lg text-cool-pewter hover:text-crisp-off-white hover:bg-muted-slate/70 active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-[17px]">edit_square</span>
 </button>
-<button aria-label="Settings" class="w-7 h-7 rounded-lg flex items-center justify-center text-cool-pewter hover:text-pure-alabaster hover:bg-muted-slate/70 active:scale-95 transition-all duration-150" type="button">
-<span class="material-symbols-outlined text-[17px]">
-            settings
-          </span>
+<button aria-label="偏好设置" class="w-7 h-7 flex items-center justify-center rounded-lg text-cool-pewter hover:text-crisp-off-white hover:bg-muted-slate/70 active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-[17px]">settings</span>
 </button>
 </div>
 </header>
-<!-- 2. Unified Composer Card -->
-<div class="bg-charcoal-graphite rounded-xl p-space-md flex flex-col gap-space-sm transition-all duration-200" id="composer-container">
+<!-- Floating Inner Area / Composer -->
+<div class="px-space-md pb-space-md">
+<div class="w-full bg-charcoal-graphite rounded-xl ring-1 ring-whisper-divider p-[14px] flex flex-col gap-3 focus-within:ring-electric-mint-cyan/70 focus-within:shadow-[0_0_16px_rgba(56,217,184,0.12)] transition-all duration-150" id="composerCard">
 <!-- Inline Attachment Strip -->
-<div class="flex items-center pt-0.5" id="attachment-strip">
-<div class="relative group w-14 h-14 rounded-lg overflow-hidden bg-surface-container-lowest shrink-0 shadow-sm">
-<img class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" data-alt="A clean zoomed-in software development screenshot showing dark mode code snippet with syntax highlighted mint cyan and amber tokens alongside a minimalist analytical bar chart on obsidian background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDIQClwDPV_MUZzoJ3nbTSFo5-32NwRufLD6Om6oJbYe5KnblK6IdNMeTH7Rxl1o1XrwvcC2eQd4JHUHa7Run5y6Y0uzqTS9npEaV39VWZ_RZWdXJU95kPgfd3x77wq9aZLEdyjqTCMloZVz2T62LVnXd-H7KuJtVcwpy1TFzv868QRj7qkiZ6srZ-P6SL6te1DddMRrxDC8IiJxVMXbpGMh3FtVAGI3CLy1IEom8LJHhbjwOQZMJSqHaWwvCQmobQ"/>
-<div class="absolute inset-0 bg-surface-dim/20 pointer-events-none"></div>
-<!-- Integrated Remove Badge -->
-<button aria-label="Remove attachment" class="absolute top-1 right-1 w-4 h-4 rounded-full bg-deep-obsidian-slate/90 hover:bg-soft-crimson text-crisp-off-white flex items-center justify-center transition-colors duration-150 shadow-sm" id="remove-chip-btn" type="button">
-<span class="material-symbols-outlined text-[12px] leading-none">
-              close
-            </span>
+<div class="flex items-center gap-2" id="attachmentStrip">
+<div class="relative group w-[52px] h-[52px] rounded-lg overflow-hidden bg-deep-obsidian-slate ring-1 ring-whisper-divider flex-shrink-0">
+<img class="w-full h-full object-cover" data-alt="A macro screenshot thumbnail of a minimalist dark-themed code editor showing clean syntax-highlighted code with neon mint and slate accents on deep obsidian background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBGYRhSbMrDdNbNEf3yiLsTtYBDrwDxCqbtbdAeapa9zpYnLdlyYQoB7RExe5rtrG2JPQ14QbN9mBCgTCFMQqAesM2FPDoOCBGGTrqYJp2nXyKk4cuWe2bjnl-HT9nUrqC_GaSBWqJKaeL6IPWsNtF-xwkuDn5gpVNvdxdxKAY_-RfL89OgCHlkADdntRZtPi33UpX98KGQw6OcsR9v_6N4y0sPe5MlfqQ0DMkg0Y6TllaBdJvPiV-wLjQLLuG7BeA"/>
+<button aria-label="移除截图" class="absolute top-1 right-1 w-4 h-4 bg-deep-obsidian-slate/90 text-cool-pewter hover:text-soft-crimson hover:bg-deep-obsidian-slate rounded-full flex items-center justify-center transition-colors" id="removeAttachmentBtn" type="button">
+<span class="material-symbols-outlined text-[11px] leading-none">close</span>
 </button>
 </div>
 </div>
-<!-- Borderless Text Input Area -->
-<div class="relative w-full min-h-[58px] flex">
-<textarea autofocus="" class="w-full bg-transparent text-crisp-off-white font-user-prompt text-user-prompt placeholder:text-dim-graphite placeholder:font-user-prompt resize-none focus:outline-none leading-relaxed tracking-normal" id="prompt-input" placeholder="输入问题，或粘贴截图..." rows="2"></textarea>
+<!-- Borderless Text Input -->
+<div class="relative w-full">
+<textarea class="w-full bg-transparent resize-none border-none outline-none font-response-body text-response-body text-crisp-off-white placeholder:text-dim-graphite leading-relaxed p-0 selection:bg-electric-mint-cyan/20 selection:text-crisp-off-white" id="promptInput" placeholder="输入问题，或粘贴截图..." rows="2"></textarea>
 </div>
-<!-- Integrated Action Toolbar -->
+<!-- Integrated Bottom Toolbar -->
 <div class="flex items-center justify-between pt-1 select-none">
-<!-- Left Group: Model Selector & Quick Attach Tools -->
+<!-- Left Utilities -->
 <div class="flex items-center gap-1.5">
-<!-- Model Selector Trigger -->
-<button class="h-7 px-2.5 rounded-full bg-muted-slate/80 hover:bg-muted-slate text-crisp-off-white flex items-center gap-1 font-micro-badge text-micro-badge tracking-tight transition-colors duration-150" type="button">
-<span class="text-cool-pewter font-code-inline text-[11px]">gemini-3.5-flash-lite</span>
-<span class="material-symbols-outlined text-[14px] text-cool-pewter leading-none">
-              keyboard_arrow_down
-            </span>
+<!-- Model Picker Pill Trigger -->
+<button class="h-6 px-2.5 bg-muted-slate hover:bg-muted-slate/90 rounded-full flex items-center gap-1.5 text-cool-pewter hover:text-crisp-off-white active:scale-95 transition-all" type="button">
+<span class="w-1.5 h-1.5 rounded-full bg-electric-mint-cyan shrink-0"></span>
+<span class="font-ui-label text-ui-label text-[12px] font-medium leading-none tracking-tight">gemini-4-hydrogen</span>
+<span class="material-symbols-outlined text-[13px] leading-none opacity-80">keyboard_arrow_down</span>
 </button>
-<!-- Attach Media -->
-<button aria-label="Attach Media" class="w-7 h-7 rounded-lg flex items-center justify-center text-cool-pewter hover:text-pure-alabaster hover:bg-muted-slate/70 active:scale-95 transition-all duration-150" type="button">
-<span class="material-symbols-outlined text-[17px]">
-              attach_file
-            </span>
+<!-- Attachment Trigger -->
+<button aria-label="添加附件" class="w-7 h-7 flex items-center justify-center rounded-lg text-cool-pewter hover:text-crisp-off-white hover:bg-muted-slate/60 active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-[18px]">attach_file</span>
 </button>
-<!-- Voice Input Trigger -->
-<button aria-label="Voice Input" class="w-7 h-7 rounded-lg flex items-center justify-center text-cool-pewter hover:text-pure-alabaster hover:bg-muted-slate/70 active:scale-95 transition-all duration-150" type="button">
-<span class="material-symbols-outlined text-[17px]">
-              mic
-            </span>
+<!-- Voice Dictation Trigger -->
+<button aria-label="语音输入" class="w-7 h-7 flex items-center justify-center rounded-lg text-cool-pewter hover:text-crisp-off-white hover:bg-muted-slate/60 active:scale-95 transition-all" type="button">
+<span class="material-symbols-outlined text-[18px]">mic</span>
 </button>
 </div>
-<!-- Right Group: Primary Circular Send Action -->
-<div class="flex items-center">
-<button aria-label="Send Message" class="w-7 h-7 rounded-full bg-pure-alabaster hover:bg-crisp-off-white active:scale-90 text-deep-obsidian-slate flex items-center justify-center transition-all duration-150 shadow-md" id="send-button" type="button">
-<span class="material-symbols-outlined text-[16px] font-bold leading-none">
-              arrow_upward
-            </span>
+<!-- Right Action: Pure Alabaster Send Pill -->
+<div>
+<button aria-label="发送" class="w-7 h-7 bg-pure-alabaster hover:bg-white text-deep-obsidian-slate rounded-full flex items-center justify-center shadow-[0_2px_8px_rgba(255,255,255,0.18)] active:scale-90 transition-all duration-100" id="sendBtn" type="button">
+<span class="material-symbols-outlined text-[17px] font-semibold leading-none">arrow_upward</span>
 </button>
 </div>
 </div>
 </div>
-<!-- 3. Clean Edge: Zero status text or shortcut footers per minimalist macOS spec -->
+</div>
 </div>
 </div>
 <script>
-  (function initSpotlightComposer() {
-    const textarea = document.getElementById('prompt-input');
-    const container = document.getElementById('composer-container');
-    const removeChip = document.getElementById('remove-chip-btn');
-    const attachmentStrip = document.getElementById('attachment-strip');
-    const sendButton = document.getElementById('send-button');
+  (function initFloatingPalette() {
+    const promptInput = document.getElementById('promptInput');
+    const removeBtn = document.getElementById('removeAttachmentBtn');
+    const attachmentStrip = document.getElementById('attachmentStrip');
+    const sendBtn = document.getElementById('sendBtn');
 
-    // Focus state reactivity for unified card
-    if (textarea && container) {
-      textarea.addEventListener('focus', () => {
-        container.classList.add('shadow-[0_0_0_1px_rgba(56,217,184,0.35)]');
-      });
-      textarea.addEventListener('blur', () => {
-        container.classList.remove('shadow-[0_0_0_1px_rgba(56,217,184,0.35)]');
+    // Auto-focus input on launch
+    if (promptInput) {
+      promptInput.focus();
+      promptInput.addEventListener('input', function() {
+        this.style.height = 'auto';
+        this.style.height = Math.min(this.scrollHeight, 180) + 'px';
       });
     }
 
-    // Dynamic textarea auto-expansion
-    if (textarea) {
-      textarea.addEventListener('input', () => {
-        textarea.style.height = 'auto';
-        textarea.style.height = Math.min(textarea.scrollHeight, 180) + 'px';
-      });
-    }
-
-    // Attachment removal transition
-    if (removeChip && attachmentStrip) {
-      removeChip.addEventListener('click', (e) => {
+    // Dismiss attachment preview
+    if (removeBtn && attachmentStrip) {
+      removeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         attachmentStrip.style.opacity = '0';
-        attachmentStrip.style.transform = 'scale(0.95)';
-        attachmentStrip.style.transition = 'all 150ms ease-out';
+        attachmentStrip.style.transform = 'scale(0.9)';
         setTimeout(() => {
           attachmentStrip.remove();
-        }, 150);
+        }, 120);
       });
     }
 
-    // Micro interactive feedback on send
-    if (sendButton && textarea) {
-      sendButton.addEventListener('click', () => {
-        if (!textarea.value.trim() && !document.getElementById('remove-chip-btn')) return;
-        sendButton.classList.add('scale-75');
+    // Dynamic submit interaction
+    if (sendBtn && promptInput) {
+      sendBtn.addEventListener('click', () => {
+        if (!promptInput.value.trim() && !document.getElementById('attachmentStrip')) return;
+        sendBtn.classList.add('scale-75');
         setTimeout(() => {
-          sendButton.classList.remove('scale-75');
-          textarea.value = '';
-          textarea.style.height = 'auto';
+          sendBtn.classList.remove('scale-75');
+          promptInput.value = '';
+          promptInput.style.height = 'auto';
         }, 120);
       });
     }

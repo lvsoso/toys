@@ -1,6 +1,13 @@
 {
   "projectId": "14640719722101875733",
-  "title": "Desktop Quick Assistant",
+  "title": "Desktop Quick Assistant (lvsoso)",
+  "brand": "lvsoso",
+  "tray": "monochrome geometric spark icon (no text)",
+  "i18n": [
+    "system",
+    "zh-CN",
+    "en"
+  ],
   "designSystem": {
     "assetId": "55014d58d8454ab4832f1a9cf9b8e850",
     "name": "assets/55014d58d8454ab4832f1a9cf9b8e850",
@@ -8,22 +15,29 @@
   },
   "screens": {
     "01-compact-input": {
-      "id": "4e3706bdb0494df296bf8a8b252e14e5",
-      "title": "Quick Chat Assistant",
+      "id": "c45cae9b37e74dcbb1dd99bc81ae9a11",
+      "title": "lvsoso - Quick Chat Panel",
       "deviceType": "DESKTOP",
       "screenshot": ".stitch/designs/01-compact-input.png",
       "html": ".stitch/designs/01-compact-input.html"
     },
+    "04-model-popover": {
+      "id": "ceee2cc24035417baae11b2cf0f2a7fe",
+      "title": "lvsoso - Model Picker Popover",
+      "deviceType": "DESKTOP",
+      "screenshot": ".stitch/designs/04-model-popover.png",
+      "html": ".stitch/designs/04-model-popover.html"
+    },
     "02-expanded-chat": {
-      "id": "4318721f22ea4437ace5c62e9527b6f0",
-      "title": "Quick Chat Assistant - Conversation",
+      "id": "7ae59d8cbff34225ac7988ecf3ccdb98",
+      "title": "lvsoso - Active Conversation",
       "deviceType": "DESKTOP",
       "screenshot": ".stitch/designs/02-expanded-chat.png",
       "html": ".stitch/designs/02-expanded-chat.html"
     },
     "03-settings": {
-      "id": "78609f871b33458e920fb82187bcddd7",
-      "title": "Quick Chat Assistant - Settings",
+      "id": "d480c491bdc840e1be392cbdfb10ebec",
+      "title": "lvsoso - Settings Panel",
       "deviceType": "DESKTOP",
       "screenshot": ".stitch/designs/03-settings.png",
       "html": ".stitch/designs/03-settings.html"
