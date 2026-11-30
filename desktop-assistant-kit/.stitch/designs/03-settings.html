@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_blank" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={darkMode:"class",theme:{extend:{colors:{"tertiary-fixed":"#ffdcbd","soft-crimson":"#E5534B","tertiary-container":"#ffb260","on-primary-fixed-variant":"#005142","tertiary-fixed-dim":"#ffb86e","on-background":"#dde4e0","on-secondary-fixed":"#191c21","surface-dim":"#0e1513","on-secondary-container":"#b6b8bf","tertiary":"#ffd7b2","background":"#0e1513","surface-container-high":"#242b29","secondary":"#c4c6cd","primary-container":"#38d9b8","surface-bright":"#333b38","secondary-fixed":"#e1e2e9","on-error":"#690005","whisper-divider":"#2A2F38","on-secondary-fixed-variant":"#44474c","surface-tint":"#3fdebc","primary-fixed":"#64fad8","cool-pewter":"#9BA3AF","deep-obsidian-slate":"#121417","on-tertiary-fixed":"#2c1600","on-tertiary-container":"#754400","error":"#ffb4ab","surface-container-highest":"#2f3634","charcoal-graphite":"#1A1D22","on-primary-container":"#005b4b","muted-slate":"#242830","outline-variant":"#3c4a45","inverse-primary":"#006b59","dim-graphite":"#646C79","surface-variant":"#2f3634","on-secondary":"#2e3036","inverse-surface":"#dde4e0","warm-amber":"#E5A93B","pure-alabaster":"#F4F6F8","outline":"#85948e","crisp-off-white":"#F0F2F5","surface-container":"#1a211f","on-tertiary-fixed-variant":"#693c00","electric-mint-cyan":"#38D9B8","surface-container-lowest":"#09100d","on-tertiary":"#492900","primary-fixed-dim":"#3fdebc","on-primary":"#00382d","on-primary-fixed":"#002019","secondary-fixed-dim":"#c4c6cd","inverse-on-surface":"#2b322f","on-error-container":"#ffdad6","on-surface-variant":"#bbcac4","surface-container-low":"#161d1b","surface":"#0e1513","secondary-container":"#46494f","primary":"#5ef6d3","on-surface":"#dde4e0","error-container":"#93000a"},borderRadius:{DEFAULT:"0.25rem",lg:"0.5rem",xl:"0.75rem",full:"9999px"},spacing:{"space-lg":"1rem","space-md":"0.75rem","space-sm":"0.5rem","space-xl":"1.5rem",margin:"1rem","space-xs":"0.25rem",gutter:"1rem"},fontFamily:{"ui-label":["\"Inter, SF Pro, PingFang SC, sans-serif\""],"section-title":["\"Inter, SF Pro, PingFang SC, sans-serif\""],"micro-badge":["\"Inter, SF Pro, PingFang SC, sans-serif\""],"panel-title":["\"Inter, SF Pro, PingFang SC, sans-serif\""],"code-inline":["\"JetBrains Mono, monospace\""],"user-prompt":["\"Inter, SF Pro, PingFang SC, sans-serif\""],"response-body":["\"Inter, SF Pro, PingFang SC, sans-serif\""]},fontSize:{"ui-label":["13px",{lineHeight:"18px",fontWeight:"500"}],"section-title":["13px",{lineHeight:"18px",fontWeight:"600"}],"micro-badge":["11px",{lineHeight:"14px",fontWeight:"500"}],"panel-title":["14px",{lineHeight:"20px",fontWeight:"600"}],"code-inline":["12px",{lineHeight:"16px",fontWeight:"400"}],"user-prompt":["13px",{lineHeight:"18px",fontWeight:"500"}],"response-body":["14px",{lineHeight:"22.4px",fontWeight:"400"}]}}}}</script></head><body class="bg-surface-container-lowest text-on-surface min-h-screen selection:bg-primary selection:text-on-primary relative overflow-hidden flex items-center justify-center"><div class="fixed inset-0 pointer-events-none z-0"><div class="absolute -top-[15%] left-1/2 -translate-x-1/2 w-[800px] h-[600px] rounded-full bg-primary/5 blur-[140px]"></div><div class="absolute bottom-[10%] right-[15%] w-[500px] h-[400px] rounded-full bg-electric-mint-cyan/5 blur-[160px]"></div><div class="absolute inset-0 bg-surface-dim/50 backdrop-blur-[80px]"></div></div><main class="relative z-10 w-full min-h-screen flex items-center justify-center p-space-lg"><div class="flex flex-col w-full items-center justify-center">
+<div class="w-full max-w-[580px] min-h-[520px] bg-deep-obsidian-slate/95 backdrop-blur-xl rounded-[16px] shadow-2xl flex flex-col overflow-hidden">
+<!-- 1. Slim Navigation Header -->
+<header class="h-[44px] px-space-lg flex items-center justify-between bg-charcoal-graphite/40 shrink-0">
+<div class="flex items-center gap-space-sm">
+<button aria-label="返回" class="w-7 h-7 rounded-lg flex items-center justify-center text-cool-pewter hover:text-pure-alabaster hover:bg-muted-slate transition-colors" type="button">
+<span class="material-symbols-outlined text-[18px]">arrow_back</span>
+</button>
+<h1 class="font-panel-title text-panel-title text-pure-alabaster tracking-tight">设置</h1>
+</div>
+<kbd class="px-2 py-0.5 rounded bg-muted-slate text-cool-pewter font-micro-badge text-micro-badge select-none">Esc</kbd>
+</header>
+<!-- 2. Grouped Settings Content -->
+<div class="p-space-lg flex flex-col gap-space-lg flex-1">
+<!-- Card 1: 模型接入 -->
+<section class="bg-charcoal-graphite rounded-xl p-space-md flex flex-col gap-space-md shadow-sm">
+<div class="flex items-center justify-between">
+<h2 class="font-section-title text-section-title text-pure-alabaster">模型接入</h2>
+<span class="font-micro-badge text-micro-badge text-electric-mint-cyan bg-electric-mint-cyan/10 px-2 py-0.5 rounded-full">已就绪</span>
+</div>
+<!-- Top Segmented Control -->
+<div class="grid grid-cols-2 p-1 rounded-lg bg-deep-obsidian-slate" id="provider-segmented">
+<button class="segment-btn py-1.5 rounded-md font-ui-label text-ui-label text-cool-pewter hover:text-pure-alabaster transition-all" data-mode="codex" type="button">
+            本地 Codex
+          </button>
+<button class="segment-btn py-1.5 rounded-md font-ui-label text-ui-label bg-muted-slate text-pure-alabaster shadow-sm transition-all" data-mode="api" type="button">
+            API Provider
+          </button>
+</div>
+<!-- Compact Horizontal Preset Pills -->
+<div class="flex items-center gap-space-sm" id="preset-pills">
+<button class="preset-pill px-3 py-1 rounded-full font-micro-badge text-micro-badge bg-deep-obsidian-slate text-cool-pewter hover:text-pure-alabaster hover:bg-muted-slate transition-all" data-preset="deepseek" type="button">
+            DeepSeek
+          </button>
+<button class="preset-pill px-3 py-1 rounded-full font-micro-badge text-micro-badge bg-electric-mint-cyan/15 text-electric-mint-cyan transition-all" data-preset="gemini" type="button">
+            Gemini
+          </button>
+<button class="preset-pill px-3 py-1 rounded-full font-micro-badge text-micro-badge bg-deep-obsidian-slate text-cool-pewter hover:text-pure-alabaster hover:bg-muted-slate transition-all" data-preset="custom" type="button">
+            自定义
+          </button>
+</div>
+<!-- Three Clean Form Fields -->
+<div class="flex flex-col gap-space-sm">
+<!-- 接口地址 -->
+<div class="flex flex-col gap-1">
+<label class="font-micro-badge text-micro-badge text-cool-pewter" for="api-url">接口地址</label>
+<input class="w-full px-3 py-2 rounded-lg bg-deep-obsidian-slate text-pure-alabaster font-code-inline text-code-inline focus:outline-none focus:bg-surface-container-highest transition-colors" id="api-url" type="text" value="https://generativelanguage.googleapis.com/v1beta/openai"/>
+</div>
+<!-- 模型 -->
+<div class="flex flex-col gap-1">
+<label class="font-micro-badge text-micro-badge text-cool-pewter" for="model-name">模型</label>
+<input class="w-full px-3 py-2 rounded-lg bg-deep-obsidian-slate text-pure-alabaster font-code-inline text-code-inline focus:outline-none focus:bg-surface-container-highest transition-colors" id="model-name" type="text" value="gemini-3.5-flash-lite"/>
+</div>
+<!-- API Key -->
+<div class="flex flex-col gap-1">
+<label class="font-micro-badge text-micro-badge text-cool-pewter" for="api-key">API Key</label>
+<div class="relative flex items-center w-full rounded-lg bg-deep-obsidian-slate focus-within:bg-surface-container-highest transition-colors">
+<span class="material-symbols-outlined text-[15px] text-dim-graphite pl-3 select-none">lock</span>
+<input class="w-full px-2.5 py-2 bg-transparent text-pure-alabaster font-code-inline text-code-inline focus:outline-none pr-24" id="api-key" type="password" value="sk-gemini-keychain-stored-token"/>
+<span class="absolute right-2 px-2 py-0.5 rounded bg-electric-mint-cyan/15 text-electric-mint-cyan font-micro-badge text-micro-badge select-none">
+                已存钥匙串
+              </span>
+</div>
+</div>
+</div>
+</section>
+<!-- Card 2: 全局快捷键 -->
+<section class="bg-charcoal-graphite rounded-xl p-space-md flex flex-col gap-space-sm shadow-sm">
+<h2 class="font-section-title text-section-title text-pure-alabaster">全局快捷键</h2>
+<div class="flex items-center justify-between py-1">
+<span class="font-ui-label text-ui-label text-cool-pewter">呼出面板</span>
+<button class="group flex items-center gap-space-sm px-2.5 py-1.5 rounded-lg bg-deep-obsidian-slate hover:bg-muted-slate transition-all" id="shortcut-btn" type="button">
+<div class="flex items-center gap-1" id="shortcut-keys">
+<kbd class="px-1.5 py-0.5 rounded bg-muted-slate text-pure-alabaster font-code-inline text-code-inline">⌥</kbd>
+<kbd class="px-2 py-0.5 rounded bg-muted-slate text-pure-alabaster font-code-inline text-code-inline">Space</kbd>
+</div>
+<span class="font-micro-badge text-micro-badge text-dim-graphite group-hover:text-cool-pewter transition-colors" id="shortcut-hint">点击修改</span>
+</button>
+</div>
+</section>
+</div>
+<!-- 3. Clean Footer Action Bar -->
+<footer class="px-space-lg py-space-md flex items-center justify-end gap-space-sm bg-charcoal-graphite/30 shrink-0">
+<button class="px-3.5 py-1.5 rounded-lg font-ui-label text-ui-label text-cool-pewter hover:text-pure-alabaster hover:bg-muted-slate transition-colors" type="button">
+        取消
+      </button>
+<button class="px-4 py-1.5 rounded-full bg-pure-alabaster text-deep-obsidian-slate font-ui-label text-ui-label hover:bg-crisp-off-white transition-all shadow-sm" id="save-btn" type="button">
+        保存
+      </button>
+</footer>
+</div>
+</div>
+<script>
+  (function () {
+    const segmentBtns = document.querySelectorAll('.segment-btn');
+    segmentBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        segmentBtns.forEach(b => {
+          b.classList.remove('bg-muted-slate', 'text-pure-alabaster', 'shadow-sm');
+          b.classList.add('text-cool-pewter');
+        });
+        btn.classList.add('bg-muted-slate', 'text-pure-alabaster', 'shadow-sm');
+        btn.classList.remove('text-cool-pewter');
+      });
+    });
+
+    const presets = {
+      deepseek: {
+        url: 'https://api.deepseek.com/v1',
+        model: 'deepseek-chat'
+      },
+      gemini: {
+        url: 'https://generativelanguage.googleapis.com/v1beta/openai',
+        model: 'gemini-3.5-flash-lite'
+      },
+      custom: {
+        url: 'https://api.openai.com/v1',
+        model: 'gpt-4o-mini'
+      }
+    };
+
+    const presetPills = document.querySelectorAll('.preset-pill');
+    const urlInput = document.getElementById('api-url');
+    const modelInput = document.getElementById('model-name');
+
+    presetPills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        presetPills.forEach(p => {
+          p.classList.remove('bg-electric-mint-cyan/15', 'text-electric-mint-cyan');
+          p.classList.add('bg-deep-obsidian-slate', 'text-cool-pewter');
+        });
+        pill.classList.add('bg-electric-mint-cyan/15', 'text-electric-mint-cyan');
+        pill.classList.remove('bg-deep-obsidian-slate', 'text-cool-pewter');
+
+        const key = pill.getAttribute('data-preset');
+        if (presets[key]) {
+          urlInput.value = presets[key].url;
+          modelInput.value = presets[key].model;
+        }
+      });
+    });
+
+    const shortcutBtn = document.getElementById('shortcut-btn');
+    const shortcutHint = document.getElementById('shortcut-hint');
+    let recording = false;
+
+    shortcutBtn.addEventListener('click', () => {
+      recording = !recording;
+      if (recording) {
+        shortcutHint.textContent = '按下快捷键...';
+        shortcutHint.classList.remove('text-dim-graphite');
+        shortcutHint.classList.add('text-electric-mint-cyan');
+      } else {
+        shortcutHint.textContent = '点击修改';
+        shortcutHint.classList.add('text-dim-graphite');
+        shortcutHint.classList.remove('text-electric-mint-cyan');
+      }
+    });
+
+    const saveBtn = document.getElementById('save-btn');
+    saveBtn.addEventListener('click', () => {
+      const original = saveBtn.textContent;
+      saveBtn.textContent = '已保存';
+      saveBtn.classList.add('bg-electric-mint-cyan', 'text-on-primary');
+      saveBtn.classList.remove('bg-pure-alabaster', 'text-deep-obsidian-slate');
+      setTimeout(() => {
+        saveBtn.textContent = original;
+        saveBtn.classList.remove('bg-electric-mint-cyan', 'text-on-primary');
+        saveBtn.classList.add('bg-pure-alabaster', 'text-deep-obsidian-slate');
+      }, 1200);
+    });
+  })();
+</script></main></body></html>

@@ -1,0 +1,32 @@
+{
+  "projectId": "14640719722101875733",
+  "title": "Desktop Quick Assistant",
+  "designSystem": {
+    "assetId": "55014d58d8454ab4832f1a9cf9b8e850",
+    "name": "assets/55014d58d8454ab4832f1a9cf9b8e850",
+    "designMd": ".stitch/DESIGN.md"
+  },
+  "screens": {
+    "01-compact-input": {
+      "id": "4e3706bdb0494df296bf8a8b252e14e5",
+      "title": "Quick Chat Assistant",
+      "deviceType": "DESKTOP",
+      "screenshot": ".stitch/designs/01-compact-input.png",
+      "html": ".stitch/designs/01-compact-input.html"
+    },
+    "02-expanded-chat": {
+      "id": "4318721f22ea4437ace5c62e9527b6f0",
+      "title": "Quick Chat Assistant - Conversation",
+      "deviceType": "DESKTOP",
+      "screenshot": ".stitch/designs/02-expanded-chat.png",
+      "html": ".stitch/designs/02-expanded-chat.html"
+    },
+    "03-settings": {
+      "id": "78609f871b33458e920fb82187bcddd7",
+      "title": "Quick Chat Assistant - Settings",
+      "deviceType": "DESKTOP",
+      "screenshot": ".stitch/designs/03-settings.png",
+      "html": ".stitch/designs/03-settings.html"
+    }
+  }
+}
