@@ -1,6 +1,6 @@
-# 桌面智能助手：本地实施包
+# lvsoso 桌面智能助手
 
-版本：v0.1 开发中，当前 P1 · 更新日期：2026-11-30
+版本：v0.1 开发中，当前 P1 · 更新日期：2026-12-01
 
 ## 项目目标
 
@@ -39,19 +39,19 @@ bash scripts/package.sh release
 open "dist/Desktop Assistant P0.app"
 ```
 
-Option+Space 呼出/收起；冲突时从菜单栏“助手”打开并更换热键。Enter 发送，Shift+Enter 换行，Esc 收起，Cmd+N 新问题，Cmd+. 停止。当前只有临时模式，退出后不恢复聊天。非敏感配置位于 `~/Library/Application Support/local.desktop-assistant.p0/settings.json`。本地包沿用 P0 名称，只有 ad-hoc 签名，未公证。
+Option+Space 呼出/收起；冲突时点击菜单栏的 lvsoso 火花图标打开并更换热键。Enter 发送，Shift+Enter 换行，Esc 收起，Cmd+N 新问题，Cmd+. 停止。当前只有临时模式，退出后不恢复聊天。非敏感配置位于 `~/Library/Application Support/local.desktop-assistant.p0/settings.json`。本地包沿用 P0 名称，只有 ad-hoc 签名，未公证。
 
 ### 配置两种接入
 
 - **本地 Codex**：默认接入。使用本机已登录的 Codex CLI 0.172.0；应用自动定位常见安装路径，也可填写可执行文件绝对路径。模型留空沿用 Codex 当前默认值。应用只提供文字问答，禁用工具，不提供网络转发服务。
-- **Provider**：打开设置并选择 Provider，可点击 DeepSeek 或 Gemini 预设填入官方地址和推荐模型，也可手动填写。DeepSeek 为 `https://api.deepseek.com` 与 `deepseek-flash`；Gemini 为 `https://generativelanguage.googleapis.com/v1beta/openai/` 与 `gemini-3.5-flash-lite`。将 API key 直接填入掩码输入框，点击“保存接入设置”后生效。key 仅保存到 macOS Keychain；留空保留该地址已有 key。无需把 key 写入仓库或发到聊天中。
+- **Provider**：打开设置并选择 Provider，可点击 DeepSeek 或 Gemini 预设填入官方地址和推荐模型，也可手动填写。DeepSeek 为 `https://api.deepseek.com` 与 `deepseek-flash`；Gemini 为 `https://generativelanguage.googleapis.com/v1beta/openai/` 与 `gemini-3.5-flash-lite`。将 API key 直接填入掩码输入框，点击“保存”后生效。key 仅保存到 macOS Keychain；留空保留该地址已有 key。无需把 key 写入仓库或发到聊天中。
 
-设置保存成功后返回会话。若当前已有问答，切换接入方式或地址前需先点击“新问题”，避免把原服务的上下文发送到其他服务。当前模型上下文包含成功完成的历史轮次；失败和停止轮次不会再次发送。
+设置页的“保存”同时应用接入配置、全局快捷键和界面语言。“通用”提供跟随系统、中文和 English。旧配置跟随系统，保存后面板和菜单栏立即切换语言。自己输入的问题和已有回答保留原文。“取消”、返回和 Esc 均丢弃本次设置编辑。设置保存成功后返回会话。若当前已有问答，切换接入方式或地址前需先点击“新问题”，避免把原服务的上下文发送到其他服务。当前模型上下文包含成功完成的历史轮次；失败和停止轮次不会再次发送。
 
 聊天底部的模型菜单只切换当前服务的模型，成功保存后用于下一次请求；生成期间不能切换。常用型号预设不代表账户权限或剩余额度。当前安装包仍采用 ad-hoc 签名，首次读取 key 或重新构建后可能出现钥匙串授权提示；固定本机签名方案尚未实施。
 
 `native_smoke` 和 `codex_smoke` 需要显式运行，普通 `cargo test` 不会启动这两个目标。原生测试使用独立窗口和模拟回答；Codex 隔离测试使用真实 CLI。两者均不能替代 DeepSeek 真实联调或完整桌面验收。
-- `assets/reference.png` 是本次用户提供的界面参考原图，供布局与交互设计参考。
+- 当前紧凑输入、展开对话、设置和模型菜单的 Stitch v2 设计稿见 [.stitch](.stitch/designs)。聊天输入卡的回形针用于粘贴剪贴板图片，麦克风为禁用的语音入口。
 
 ## 建议阅读顺序
 

@@ -4,6 +4,8 @@ use std::{fs, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::language::{Language, Locale};
+
 pub const DEEPSEEK_BASE_URL: &str = "https://api.deepseek.com";
 pub const GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta/openai/";
 pub const DEEPSEEK_MODELS: &[&str] = &["deepseek-flash", "deepseek-v4-pro"];
@@ -20,6 +22,7 @@ pub enum ConnectionKind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub language: Language,
     pub hotkey: String,
     pub connection: ConnectionKind,
     pub base_url: String,
@@ -31,6 +34,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: Language::System,
             hotkey: "Alt+Space".into(),
             connection: ConnectionKind::Codex,
             base_url: DEEPSEEK_BASE_URL.into(),

@@ -204,7 +204,7 @@ async fn suite(panel: &Entity<Panel>, cx: &mut AsyncWindowContext, report: &mut 
     });
     next_frame(cx).await;
     update(panel, cx, |panel, window, cx| {
-        assert_eq!(window.viewport_size().height, gpui_kit::px(590.));
+        assert_eq!(window.viewport_size().height, gpui_kit::px(548.));
         panel.settings_open = false;
         panel.resize(window, cx);
     });
@@ -293,7 +293,8 @@ async fn suite(panel: &Entity<Panel>, cx: &mut AsyncWindowContext, report: &mut 
     });
     report.pass();
 
-    report.begin("settings page restores the same draft and completed conversation");
+    report
+        .begin("cancelling settings discards edits and restores the conversation and input focus");
     update(panel, cx, |panel, window, cx| {
         panel
             .input
@@ -307,7 +308,18 @@ async fn suite(panel: &Entity<Panel>, cx: &mut AsyncWindowContext, report: &mut 
                 .focus_handle(cx)
                 .is_focused(window)
         );
-        assert_eq!(window.viewport_size().height, gpui_kit::px(590.));
+        assert_eq!(window.viewport_size().height, gpui_kit::px(548.));
+        panel.language = desktop_assistant::settings::Language::English;
+        panel.connection = super::ConnectionKind::Provider;
+        panel
+            .provider_model
+            .update(cx, |input, cx| input.set_value("unsaved-model", window, cx));
+        panel
+            .provider_key
+            .update(cx, |input, cx| input.set_value("example-only", window, cx));
+        panel
+            .hotkey_input
+            .update(cx, |input, cx| input.set_value("Control+F16", window, cx));
     });
     next_frame(cx).await;
     update(panel, cx, |_, window, cx| {
@@ -318,8 +330,23 @@ async fn suite(panel: &Entity<Panel>, cx: &mut AsyncWindowContext, report: &mut 
         assert!(!panel.settings_open);
         assert!(panel.native.is_visible());
         assert_eq!(panel.input.read(cx).value().to_string(), DRAFT);
+        assert_eq!(panel.connection, panel.settings.connection);
+        assert_eq!(panel.language, panel.settings.language);
+        assert_eq!(
+            panel.locale,
+            crate::platform::interface_locale(panel.settings.language)
+        );
+        assert_eq!(
+            panel.provider_model.read(cx).value().as_ref(),
+            panel.settings.model
+        );
+        assert_eq!(
+            panel.hotkey_input.read(cx).value().as_ref(),
+            panel.settings.hotkey
+        );
+        assert!(panel.provider_key.read(cx).value().is_empty());
         assert_eq!(panel.session.current_run(), Some(&stopped));
-        assert_eq!(window.viewport_size().height, gpui_kit::px(590.));
+        assert_eq!(window.viewport_size().height, gpui_kit::px(620.));
         assert!(panel.input.read(cx).focus_handle(cx).is_focused(window));
     });
     report.pass();
@@ -540,7 +567,7 @@ async fn suite(panel: &Entity<Panel>, cx: &mut AsyncWindowContext, report: &mut 
     report.pass();
 
     report.begin("native hotkey conflict preserves old registration; replacement releases old key (no keypress)");
-    update(panel, cx, |panel, _, _| hotkeys(panel));
+    update(panel, cx, hotkeys);
     report.pass();
 
     report.begin(
@@ -691,7 +718,7 @@ async fn suite(panel: &Entity<Panel>, cx: &mut AsyncWindowContext, report: &mut 
     report.pass();
 }
 
-fn hotkeys(panel: &mut Panel) {
+fn hotkeys(panel: &mut Panel, window: &mut Window, cx: &mut Context<Panel>) {
     // Ordinary Carbon hotkeys only: media-key event taps could request AX access.
     const CANDIDATES: [&str; 4] = [
         "Control+Alt+Shift+F16",
@@ -716,11 +743,16 @@ fn hotkeys(panel: &mut Panel) {
         })
         .expect("cannot reserve a second smoke hotkey for deterministic conflict");
     let blocked: HotKey = blocked_binding.parse().unwrap();
-    let error = panel
-        .desktop
-        .set_hotkey(blocked_binding)
-        .expect_err("reserved hotkey must conflict");
-    assert!(error.contains("注册失败"));
+    let saved = panel.settings.clone();
+    panel.settings_open = true;
+    panel
+        .hotkey_input
+        .update(cx, |input, cx| input.set_value(blocked_binding, window, cx));
+    panel.save_settings(window, cx);
+    assert!(panel.settings_open && !panel.saving);
+    assert_eq!(panel.settings, saved);
+    assert!(panel.notice.contains("注册失败"));
+    panel.dismiss(window, cx);
     assert_eq!(panel.desktop.binding(), old_binding);
     assert!(panel.desktop.matches_hotkey(old.id()));
     assert!(!panel.desktop.matches_hotkey(blocked.id()));
@@ -758,6 +790,5 @@ fn hotkeys(panel: &mut Panel) {
         .manager
         .unregister(old)
         .expect("release test registration");
-    // Desktop drops with the window. Never call apply_hotkey
-    // (it saves settings), never install another process-global event handler.
+    // Desktop drops the remaining registration when the window closes.
 }

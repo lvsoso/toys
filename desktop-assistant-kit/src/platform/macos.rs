@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex, Once};
 
 use async_channel::Sender;
+use desktop_assistant::settings::{Language, Locale};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
 use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::{
@@ -8,7 +9,7 @@ use objc2_app_kit::{
     NSFloatingWindowLevel, NSPanel, NSRunningApplication, NSScreen, NSView, NSWindow,
     NSWindowCollectionBehavior, NSWindowTabbingMode, NSWorkspace,
 };
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSLocale, NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use tray_icon::{
     TrayIcon, TrayIconBuilder,
@@ -25,6 +26,17 @@ const BUNDLE_ID: &str = "local.desktop-assistant.p0";
 static HOTKEY_HANDLER: Once = Once::new();
 static HOTKEY_SENDER: Mutex<Option<Sender<PlatformEvent>>> = Mutex::new(None);
 
+/// Resolve the saved preference on startup and whenever settings are applied.
+pub fn interface_locale(language: Language) -> Locale {
+    match language {
+        Language::Chinese => Locale::Chinese,
+        Language::English => Locale::English,
+        Language::System => NSLocale::preferredLanguages()
+            .firstObject()
+            .map_or(Locale::English, |tag| Locale::from_tag(&tag.to_string())),
+    }
+}
+
 fn main_thread() -> Result<MainThreadMarker, String> {
     MainThreadMarker::new().ok_or_else(|| "桌面平台 API 必须在 macOS 主线程调用".into())
 }
@@ -32,6 +44,9 @@ fn main_thread() -> Result<MainThreadMarker, String> {
 // MainThreadMarker keeps registration, native ownership and Drop on the UI thread.
 pub struct Desktop {
     _tray: TrayIcon,
+    menu_open: MenuItem,
+    menu_settings: MenuItem,
+    menu_quit: MenuItem,
     #[cfg(not(test))]
     manager: GlobalHotKeyManager,
     // Native tests must share the single Carbon event handler in this process.
@@ -66,11 +81,16 @@ impl Desktop {
         let quit_id = quit.id().clone();
         let menu = Menu::with_items(&[&open, &settings, &quit])
             .map_err(|error| format!("无法创建菜单栏菜单：{error}"))?;
-        // A title keeps the status item visible without an external icon asset.
-        // TrayIcon owns the boxed menu, which in turn retains its menu items.
+        // macOS uses the alpha channel of the template to tint the mark in either appearance.
+        let mark = image::load_from_memory(include_bytes!("../../assets/spark.png"))
+            .map_err(|error| format!("lvsoso menu bar icon: {error}"))?
+            .into_rgba8();
+        let (width, height) = mark.dimensions();
+        let icon = tray_icon::Icon::from_rgba(mark.into_raw(), width, height)
+            .map_err(|error| format!("lvsoso menu bar icon: {error}"))?;
         let tray = TrayIconBuilder::new()
-            .with_title("助手")
-            .with_tooltip("桌面助手")
+            .with_icon_templated(icon)
+            .with_tooltip("lvsoso")
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(true)
             .build()
@@ -112,6 +132,9 @@ impl Desktop {
 
         let mut desktop = Self {
             _tray: tray,
+            menu_open: open,
+            menu_settings: settings,
+            menu_quit: quit,
             manager,
             hotkey: None,
             binding: DEFAULT_BINDING.into(),
@@ -125,6 +148,14 @@ impl Desktop {
         Ok(desktop)
     }
 
+    /// Retitle the existing menu items so their event IDs remain valid.
+    pub fn set_locale(&self, locale: Locale) {
+        self.menu_open
+            .set_text(locale.text("打开 lvsoso", "Open lvsoso"));
+        self.menu_settings.set_text(locale.text("设置", "Settings"));
+        self.menu_quit.set_text(locale.text("退出", "Quit"));
+    }
+
     /// Register first, then retire the old binding. Parse/register errors never
     /// unregister the old key. No configuration is written here.
     pub fn set_hotkey(&mut self, binding: &str) -> Result<(), String> {
@@ -134,7 +165,7 @@ impl Desktop {
             .parse::<HotKey>()
             .map_err(|error| self.hotkey_error(format!("快捷键格式无效：{error}")))?;
         if self.hotkey == Some(new) {
-            self.status = format!("快捷键 {} 已启用", self.binding);
+            self.status.clear();
             return Ok(());
         }
         if let Err(error) = self.manager.register(new) {
@@ -160,7 +191,7 @@ impl Desktop {
         }
         self.hotkey = Some(new);
         self.binding = binding.into();
-        self.status = format!("快捷键 {} 已启用", self.binding);
+        self.status.clear();
         Ok(())
     }
 
@@ -168,6 +199,27 @@ impl Desktop {
     /// In the latter case no ID matches; status explains the failure.
     pub fn binding(&self) -> &str {
         &self.binding
+    }
+
+    /// The shortcut currently registered with macOS, including a possible unbound state.
+    pub fn active_binding(&self) -> Option<&str> {
+        self.hotkey.map(|_| self.binding())
+    }
+
+    /// Restore the previous registration if a later preference or Keychain write failed.
+    pub fn restore_hotkey(&mut self, previous: Option<&str>) -> Result<(), String> {
+        if let Some(binding) = previous {
+            return self.set_hotkey(binding);
+        }
+        if let Some(hotkey) = self.hotkey {
+            self.manager
+                .unregister(hotkey)
+                .map_err(|error| self.hotkey_error(format!("无法撤销新快捷键：{error}")))?;
+            self.hotkey = None;
+            self.binding = DEFAULT_BINDING.into();
+            self.status = "全局快捷键未启用，可从菜单栏打开助手。".into();
+        }
+        Ok(())
     }
 
     pub fn matches_hotkey(&self, id: u32) -> bool {

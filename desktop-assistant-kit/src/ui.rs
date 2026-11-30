@@ -26,6 +26,9 @@ use crate::{
 
 actions!(assistant, [Dismiss, NewSession, Stop]);
 
+pub(crate) const PANEL_WIDTH: f32 = 580.;
+pub(crate) const COMPACT_HEIGHT: f32 = 250.;
+
 struct Attachment {
     id: u64,
     prepared: Option<PreparedImage>,
@@ -34,6 +37,7 @@ struct Attachment {
 }
 
 pub struct Panel {
+    brand: Arc<Image>,
     input: Entity<TextareaState>,
     hotkey_input: Entity<InputState>,
     provider_url: Entity<InputState>,
@@ -43,7 +47,10 @@ pub struct Panel {
     codex_model_input: Entity<InputState>,
     settings: Settings,
     connection: ConnectionKind,
+    language: settings::Language,
+    locale: settings::Locale,
     saving: bool,
+    quit_after_save: bool,
     answers_expanded: bool,
     runtime: runtime::Runtime,
     session: SessionState,
@@ -68,45 +75,35 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let input = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .placeholder("输入问题，或粘贴一张截图…")
-                .rows(3)
-                .submit_on_enter(true)
-        });
-        let hotkey_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(desktop.binding().to_owned())
-                .placeholder("例如 Alt+Space 或 Control+Shift+Space")
-        });
+        let input = cx.new(|cx| TextareaState::new(window, cx).rows(3).submit_on_enter(true));
+        let hotkey_input =
+            cx.new(|cx| InputState::new(window, cx).default_value(settings.hotkey.clone()));
         let provider_url =
             cx.new(|cx| InputState::new(window, cx).default_value(settings.base_url.clone()));
-        let provider_model = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(settings.model.clone())
-                .placeholder("服务商提供的模型名称")
-        });
-        let provider_key = cx.new(|cx| {
-            InputState::new(window, cx)
-                .masked(true)
-                .placeholder("留空保留该地址的现有 key；新地址可不使用 key")
-        });
+        let provider_model =
+            cx.new(|cx| InputState::new(window, cx).default_value(settings.model.clone()));
+        let provider_key = cx.new(|cx| InputState::new(window, cx).masked(true));
         let codex_path_input =
             cx.new(|cx| InputState::new(window, cx).default_value(settings.codex_path.clone()));
-        let codex_model_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(settings.codex_model.clone())
-                .placeholder("留空使用 Codex 当前默认模型")
-        });
+        let codex_model_input =
+            cx.new(|cx| InputState::new(window, cx).default_value(settings.codex_model.clone()));
+        let theme = gpui_kit::component::Theme::global_mut(cx);
+        theme.radius = px(12.);
+        theme.colors.popover = rgb(0x1a1d22).into();
+        theme.colors.popover_foreground = rgb(0xf0f2f5).into();
         let native = PanelWindow::new(window).expect("无法取得原生面板句柄");
         window.defer(cx, |window, cx| {
             // Use the native window's corner shape; keep its full content surface one color.
             gpui_kit::base::Root::update(window, cx, |root, _, cx| {
-                root.style().background = Some(rgb(0x101315).into());
+                root.style().background = Some(rgb(0x121417).into());
                 cx.notify();
             });
         });
         let mut panel = Self {
+            brand: Arc::new(Image::from_bytes(
+                ImageFormat::Png,
+                include_bytes!("../assets/spark.png").to_vec(),
+            )),
             input: input.clone(),
             hotkey_input,
             provider_url,
@@ -115,8 +112,11 @@ impl Panel {
             codex_path_input,
             codex_model_input,
             connection: settings.connection,
+            language: settings.language,
+            locale: crate::platform::interface_locale(settings.language),
             settings,
             saving: false,
+            quit_after_save: false,
             answers_expanded: true,
             runtime,
             session: SessionState::new(),
@@ -131,6 +131,7 @@ impl Panel {
             stream_task: None,
             subscriptions: Vec::new(),
         };
+        panel.refresh_language(window, cx);
         panel.subscriptions.push(cx.on_app_quit(|this, cx| {
             this.stop(cx);
             this.runtime.shutdown()
@@ -142,6 +143,17 @@ impl Panel {
                 }
             }),
         );
+        let url = panel.provider_url.clone();
+        panel
+            .subscriptions
+            .push(cx.subscribe_in(&url, window, |this, _, event, window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    // A typed secret belongs only to the endpoint where it was entered.
+                    this.provider_key
+                        .update(cx, |input, cx| input.set_value("", window, cx));
+                    cx.notify();
+                }
+            }));
         panel
             .subscriptions
             .push(cx.observe_window_activation(window, |this, window, _| {
@@ -173,7 +185,11 @@ impl Panel {
                         }
                         PlatformEvent::Quit => {
                             this.stop(cx);
-                            cx.quit();
+                            if this.saving {
+                                this.quit_after_save = true;
+                            } else {
+                                cx.quit();
+                            }
                         }
                         _ => {}
                     })
@@ -206,17 +222,17 @@ impl Panel {
     }
 
     fn resize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let height = if (self.settings_open && self.preview.is_none())
-            || (self.answers_expanded && self.session.current_run().is_some())
-        {
-            590.
+        let height = if self.settings_open && self.preview.is_none() {
+            548.
+        } else if self.answers_expanded && self.session.current_run().is_some() {
+            620.
         } else if !self.draft_images.is_empty() {
-            350.
+            278.
         } else {
-            245.
+            COMPACT_HEIGHT
         };
         // Native resize callbacks cannot re-enter this GPUI window update.
-        self.native.set_size(560., height);
+        self.native.set_size(PANEL_WIDTH.into(), height.into());
         window.bounds_changed(cx);
     }
 
@@ -253,6 +269,10 @@ impl Panel {
             return;
         }
         if self.settings_open {
+            if self.saving {
+                return;
+            }
+            self.restore_settings_form(window, cx);
             self.settings_open = false;
             self.resize(window, cx);
             self.input.update(cx, |input, cx| input.focus(window, cx));
@@ -270,6 +290,12 @@ impl Panel {
     }
 
     fn new_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_open {
+            if self.saving || self.composing(window, cx) {
+                return;
+            }
+            self.restore_settings_form(window, cx);
+        }
         self.stop(cx);
         self.session.new_session();
         self.draft_images.clear();
@@ -277,8 +303,11 @@ impl Panel {
         self.preview = None;
         self.settings_open = false;
         self.notice.clear();
-        self.input
-            .update(cx, |input, cx| input.set_value("", window, cx));
+        let placeholder = self.question_placeholder();
+        self.input.update(cx, |input, cx| {
+            input.set_value("", window, cx);
+            input.set_placeholder(placeholder, window, cx);
+        });
         self.resize(window, cx);
         self.input.update(cx, |input, cx| input.focus(window, cx));
         cx.notify();
@@ -345,8 +374,11 @@ impl Panel {
             return;
         };
         self.sent_images.append(&mut self.draft_images);
-        self.input
-            .update(cx, |input, cx| input.set_value("", window, cx));
+        let placeholder = self.question_placeholder();
+        self.input.update(cx, |input, cx| {
+            input.set_value("", window, cx);
+            input.set_placeholder(placeholder, window, cx);
+        });
         self.notice.clear();
         self.answers_expanded = true;
         let (task, events) = self.runtime.start(Request {
@@ -450,15 +482,87 @@ impl Panel {
         handled
     }
 
+    fn question_placeholder(&self) -> &'static str {
+        if self.session.runs().is_empty() {
+            self.locale.text(
+                "输入问题，或粘贴截图…",
+                "Ask a question or paste a screenshot…",
+            )
+        } else {
+            self.locale.text("继续追问…", "Ask a follow-up…")
+        }
+    }
+
+    /// GPUI input entities outlive each render; update their placeholders in place.
+    fn refresh_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let locale = self.locale;
+        gpui_kit::component::set_locale(locale.text("zh-CN", "en"));
+        self.desktop.set_locale(locale);
+        let placeholder = self.question_placeholder();
+        self.input.update(cx, |input, cx| {
+            input.set_placeholder(placeholder, window, cx)
+        });
+        for (field, zh, en) in [
+            (
+                &self.hotkey_input,
+                "例如 Alt+Space 或 Control+Shift+Space",
+                "e.g. Alt+Space or Control+Shift+Space",
+            ),
+            (
+                &self.provider_model,
+                "服务商提供的模型名称",
+                "Provider model ID",
+            ),
+            (
+                &self.provider_key,
+                "留空保留当前地址的密钥",
+                "Leave blank to keep this endpoint’s key",
+            ),
+            (
+                &self.codex_model_input,
+                "留空使用 Codex 当前默认模型",
+                "Leave blank to use the Codex default",
+            ),
+        ] {
+            field.update(cx, |input, cx| {
+                input.set_placeholder(locale.text(zh, en), window, cx)
+            });
+        }
+    }
+
+    /// Drop pending form edits, including any typed secret, when leaving settings.
+    fn restore_settings_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.connection = self.settings.connection;
+        self.language = self.settings.language;
+        for (field, value) in [
+            (&self.hotkey_input, self.settings.hotkey.as_str()),
+            (&self.provider_url, self.settings.base_url.as_str()),
+            (&self.provider_model, self.settings.model.as_str()),
+            (&self.provider_key, ""),
+            (&self.codex_path_input, self.settings.codex_path.as_str()),
+            (&self.codex_model_input, self.settings.codex_model.as_str()),
+        ] {
+            field.update(cx, |input, cx| {
+                input.set_value(value.to_owned(), window, cx)
+            });
+        }
+        self.notice = if self.desktop.active_binding() == Some(self.settings.hotkey.as_str()) {
+            String::new()
+        } else {
+            self.desktop.status.clone()
+        };
+    }
+
     /// Persist only explicitly saved preferences; blank credentials retain the existing key.
-    fn save_connection(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn save_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.saving || self.session.active_key().is_some() {
             self.notice = "请等待设置保存或当前回答结束后，再修改接入设置。".into();
             cx.notify();
             return;
         }
         let settings = Settings {
-            hotkey: self.desktop.binding().to_owned(),
+            language: self.language,
+            hotkey: self.hotkey_input.read(cx).value().trim().to_owned(),
             connection: self.connection,
             base_url: self.provider_url.read(cx).value().trim().to_owned(),
             model: self.provider_model.read(cx).value().trim().to_owned(),
@@ -476,10 +580,14 @@ impl Panel {
             cx.notify();
             return;
         }
+        let previous_binding = self.desktop.active_binding().map(str::to_owned);
+        if let Err(error) = self.desktop.set_hotkey(&settings.hotkey) {
+            self.notice = error;
+            cx.notify();
+            return;
+        }
         let secret = self.provider_key.read(cx).value().trim().to_owned();
-        self.provider_key
-            .update(cx, |input, cx| input.set_value("", window, cx));
-        self.persist_connection(settings, secret, window, cx);
+        self.persist_connection(settings, secret, previous_binding, window, cx);
     }
 
     /// Save a model selection without touching unsaved form fields or credentials.
@@ -502,7 +610,7 @@ impl Panel {
             cx.notify();
             return;
         }
-        self.persist_connection(settings, String::new(), window, cx);
+        self.persist_connection(settings, String::new(), None, window, cx);
     }
 
     /// Prefill a provider without sending content or reusing another service's typed key.
@@ -526,7 +634,7 @@ impl Panel {
         self.provider_model.update(cx, |input, cx| {
             input.set_value(model.to_owned(), window, cx)
         });
-        self.notice = "预设已填入，请填写对应服务的 key，然后保存接入设置。".into();
+        self.notice = "预设已填入，点击保存后生效。".into();
         cx.notify();
     }
 
@@ -535,16 +643,27 @@ impl Panel {
         &mut self,
         settings: Settings,
         secret: String,
+        previous_binding: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.saving = true;
+        let from_form = self.settings_open;
+        let previous = self.settings.clone();
         let saved = settings.clone();
         let task = cx.background_executor().spawn(async move {
-            if saved.connection == ConnectionKind::Provider && !secret.is_empty() {
-                settings::save_key(&saved, &secret)?;
+            // Commit the ordinary file first so a write failure never replaces a working key.
+            settings::save(&saved)?;
+            if saved.connection == ConnectionKind::Provider
+                && !secret.is_empty()
+                && let Err(error) = settings::save_key(&saved, &secret)
+            {
+                return match settings::save(&previous) {
+                    Ok(()) => Err(error),
+                    Err(rollback) => Err(format!("{error} 恢复原配置失败：{rollback}")),
+                };
             }
-            settings::save(&saved)
+            Ok(())
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
@@ -563,9 +682,27 @@ impl Panel {
                             });
                         }
                         this.settings = settings;
-                        this.notice = "接入设置已保存。".into();
+                        if from_form {
+                            this.locale = crate::platform::interface_locale(this.settings.language);
+                            this.refresh_language(window, cx);
+                            this.dismiss(window, cx);
+                        }
+                        this.notice.clear();
                     }
-                    Err(error) => this.notice = error,
+                    Err(mut error) => {
+                        if from_form
+                            && this.desktop.active_binding() != previous_binding.as_deref()
+                            && let Err(rollback) =
+                                this.desktop.restore_hotkey(previous_binding.as_deref())
+                        {
+                            error.push_str(&format!(" 恢复原快捷键失败：{rollback}"));
+                        }
+                        this.notice = error;
+                    }
+                }
+                // Finish any preference rollback before honoring a pending menu-bar quit.
+                if std::mem::take(&mut this.quit_after_save) {
+                    cx.quit();
                 }
                 cx.notify();
             });
@@ -590,38 +727,17 @@ impl Panel {
         };
         self.submit(run.input.clone(), true, window, cx);
     }
-
-    fn apply_hotkey(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let binding = self.hotkey_input.read(cx).value().trim().to_owned();
-        self.notice = match self.desktop.set_hotkey(&binding) {
-            Ok(()) => {
-                self.settings.hotkey = binding.clone();
-                match settings::save(&self.settings) {
-                    Ok(()) => format!("快捷键已更新为 {binding}。"),
-                    Err(error) => format!("本次进程已生效；{error}"),
-                }
-            }
-            Err(error) => error,
-        };
-        cx.notify();
-    }
 }
 
 impl Render for Panel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let running = self.session.active_key().is_some();
         let pending = self
             .draft_images
             .iter()
             .any(|image| image.prepared.is_none());
-        let status = match self.session.current_run().map(|run| run.status) {
-            Some(RunStatus::Starting) => "正在等待回答",
-            Some(RunStatus::Streaming) => "正在回答",
-            Some(RunStatus::Failed) => "请求失败",
-            Some(RunStatus::Cancelled) => "已停止",
-            Some(RunStatus::Completed) => "已完成",
-            None => "就绪",
-        };
+        use gpui_kit::assets::IconName as Glyph;
+        let locale = self.locale;
         let weak = cx.weak_entity();
         let mut root = div()
             .id("panel")
@@ -629,10 +745,10 @@ impl Render for Panel {
             .size_full()
             .flex()
             .flex_col()
-            .gap_3()
-            .p_5()
-            .bg(rgb(0x101315))
-            .text_color(rgb(0xeeeeef))
+            .gap_2()
+            .p_4()
+            .bg(rgb(0x121417))
+            .text_color(rgb(0xf0f2f5))
             .capture_action(cx.listener(|this, _: &Enter, window, cx| {
                 if this.composing(window, cx) {
                     cx.stop_propagation();
@@ -659,9 +775,24 @@ impl Render for Panel {
             return root
                 .track_focus(&self.input.read(cx).focus_handle(cx))
                 .child(
-                    Button::new("close-preview")
-                        .label("关闭预览 · Esc")
-                        .on_click(cx.listener(|this, _, window, cx| this.dismiss(window, cx))),
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(locale.text("图片预览", "Image preview")),
+                        )
+                        .child(
+                            chat_icon(
+                                "close-preview",
+                                Glyph::X,
+                                locale.text("关闭预览（Esc）", "Close preview (Esc)"),
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| this.dismiss(window, cx))),
+                        ),
                 )
                 .child(
                     img(image)
@@ -672,85 +803,214 @@ impl Render for Panel {
                 );
         }
         if self.settings_open {
-            let fields = if self.connection == ConnectionKind::Codex {
+            use gpui_kit::component::button::ButtonCustomVariant;
+
+            let locale = self.locale;
+            let card = || {
                 div()
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(div().text_sm().child("Codex 可执行文件 · 已验证 0.172.0"))
-                    .child(Input::new(&self.codex_path_input))
-                    .child(div().text_sm().child("模型（可选）"))
-                    .child(Input::new(&self.codex_model_input))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(0x9aa6ab))
-                            .child("使用本机 Codex 登录；仅文字问答，工具执行未开启。"),
-                    )
-            } else {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .child(
-                                Button::new("preset-deepseek")
-                                    .small()
-                                    .label("DeepSeek")
-                                    .disabled(self.saving || running)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.preset_provider(
-                                            settings::DEEPSEEK_BASE_URL,
-                                            settings::DEEPSEEK_MODELS[0],
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                Button::new("preset-gemini")
-                                    .small()
-                                    .label("Gemini")
-                                    .disabled(self.saving || running)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.preset_provider(
-                                            settings::GEMINI_BASE_URL,
-                                            settings::GEMINI_MODELS[0],
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .child("API 基础地址 · 例如 https://api.openai.com/v1"),
-                    )
-                    .child(Input::new(&self.provider_url))
-                    .child(div().text_sm().child("模型名称 · Chat Completions 协议"))
-                    .child(Input::new(&self.provider_model))
-                    .child(div().text_sm().child("API key · 系统钥匙串保存"))
-                    .child(Input::new(&self.provider_key))
+                    .p_3()
+                    .rounded(px(12.))
+                    .bg(rgb(0x1a1d22))
             };
+            let field = |label: &'static str, entity: &Entity<InputState>| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().text_xs().text_color(rgb(0x9ba3af)).child(label))
+                    .child(
+                        Input::new(entity)
+                            .small()
+                            .disabled(self.saving)
+                            .bg(rgb(0x121417))
+                            .rounded(px(8.))
+                            .font_family("Menlo"),
+                    )
+            };
+            let selected = ButtonCustomVariant::new(cx)
+                .color(rgb(0x242830).into())
+                .foreground(rgb(0xf0f2f5).into())
+                .hover(rgb(0x30353e).into())
+                .active(rgb(0x30353e).into());
+            let mint = ButtonCustomVariant::new(cx)
+                .color(rgb(0x1e3936).into())
+                .foreground(rgb(0x38d9b8).into())
+                .hover(rgb(0x274941).into())
+                .active(rgb(0x274941).into());
+            let plain = ButtonCustomVariant::new(cx)
+                .color(rgb(0x121417).into())
+                .foreground(rgb(0x9ba3af).into())
+                .hover(rgb(0x242830).into())
+                .active(rgb(0x242830).into());
+            let white = ButtonCustomVariant::new(cx)
+                .color(rgb(0xf4f6f8).into())
+                .foreground(rgb(0x121417).into())
+                .hover(rgb(0xe0e4e8).into())
+                .active(rgb(0xd5d9dd).into());
+            let mut access = card()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(locale.text("模型接入", "Model access")),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .p_1()
+                        .rounded(px(8.))
+                        .bg(rgb(0x121417))
+                        .children(
+                            [
+                                (
+                                    ConnectionKind::Codex,
+                                    locale.text("本地 Codex", "Local Codex"),
+                                    "connection-codex",
+                                ),
+                                (
+                                    ConnectionKind::Provider,
+                                    "API Provider",
+                                    "connection-provider",
+                                ),
+                            ]
+                            .into_iter()
+                            .map(|(kind, label, id)| {
+                                Button::new(id)
+                                    .small()
+                                    .flex_1()
+                                    .label(label)
+                                    .rounded(px(6.))
+                                    .custom(if self.connection == kind {
+                                        selected
+                                    } else {
+                                        plain
+                                    })
+                                    .when(!self.saving && !running, |button| {
+                                        button.bg(rgb(if self.connection == kind {
+                                            0x242830
+                                        } else {
+                                            0x121417
+                                        }))
+                                    })
+                                    .disabled(self.saving || running)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.connection = kind;
+                                        cx.notify();
+                                    }))
+                            }),
+                        ),
+                );
+            if self.connection == ConnectionKind::Codex {
+                access = access
+                    .child(field(
+                        locale.text("Codex 可执行文件", "Codex executable"),
+                        &self.codex_path_input,
+                    ))
+                    .child(field(
+                        locale.text("模型（可选）", "Model (optional)"),
+                        &self.codex_model_input,
+                    ));
+            } else {
+                let current_url = self.provider_url.read(cx).value();
+                let endpoint = current_url.trim().trim_end_matches('/');
+                let deepseek = matches!(
+                    endpoint,
+                    "https://api.deepseek.com" | "https://api.deepseek.com/v1"
+                );
+                let gemini = endpoint == settings::GEMINI_BASE_URL.trim_end_matches('/');
+                let presets = [
+                    (
+                        "preset-deepseek",
+                        "DeepSeek",
+                        settings::DEEPSEEK_BASE_URL,
+                        settings::DEEPSEEK_MODELS[0],
+                        deepseek,
+                    ),
+                    (
+                        "preset-gemini",
+                        "Gemini",
+                        settings::GEMINI_BASE_URL,
+                        settings::GEMINI_MODELS[0],
+                        gemini,
+                    ),
+                    (
+                        "preset-custom",
+                        locale.text("自定义", "Custom"),
+                        "",
+                        "",
+                        !deepseek && !gemini,
+                    ),
+                ];
+                access = access
+                    .child(div().flex().gap_2().children(presets.into_iter().map(
+                        |(id, name, url, model, active)| {
+                            Button::new(id)
+                                .small()
+                                .rounded(px(16.))
+                                .label(name)
+                                .custom(if active { mint } else { plain })
+                                .when(!self.saving && !running, |button| {
+                                    button.bg(rgb(if active { 0x1e3936 } else { 0x121417 }))
+                                })
+                                .disabled(running || self.saving)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    if !active {
+                                        this.preset_provider(url, model, window, cx);
+                                    }
+                                    if url.is_empty() {
+                                        this.provider_url
+                                            .update(cx, |input, cx| input.focus(window, cx));
+                                    }
+                                }))
+                        },
+                    )))
+                    .child(field(
+                        locale.text("接口地址", "API endpoint"),
+                        &self.provider_url,
+                    ))
+                    .child(field(locale.text("模型", "Model"), &self.provider_model))
+                    .child(field(
+                        locale.text("API Key · 系统钥匙串", "API key · macOS Keychain"),
+                        &self.provider_key,
+                    ));
+            }
             return root
                 .child(
                     div()
                         .flex()
-                        .justify_between()
                         .items_center()
-                        .child("设置")
+                        .gap_2()
                         .child(
                             Button::new("close-settings")
                                 .ghost()
                                 .small()
-                                .label("返回会话")
+                                .icon(IconName::ArrowLeft)
+                                .accessibility_label(locale.text("返回会话", "Back to chat"))
+                                .tooltip(locale.text("返回会话", "Back to chat"))
+                                .disabled(self.saving)
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.dismiss(window, cx)),
                                 ),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(locale.text("设置", "Settings")),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .px_2()
+                                .py_1()
+                                .rounded(px(5.))
+                                .bg(rgb(0x242830))
+                                .text_color(rgb(0x9ba3af))
+                                .child("Esc"),
                         ),
                 )
                 .child(
@@ -762,157 +1022,318 @@ impl Render for Panel {
                         .flex()
                         .flex_col()
                         .gap_3()
+                        .child(access)
                         .child(
-                            div()
-                                .flex()
-                                .gap_2()
+                            card()
                                 .child(
-                                    Button::new("connection-codex")
-                                        .small()
-                                        .label("本地 Codex")
-                                        .when(self.connection == ConnectionKind::Codex, |button| {
-                                            button.primary()
-                                        })
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.connection = ConnectionKind::Codex;
-                                            cx.notify();
-                                        })),
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(locale.text("通用", "General")),
                                 )
                                 .child(
-                                    Button::new("connection-provider")
-                                        .small()
-                                        .label("Provider")
-                                        .when(
-                                            self.connection == ConnectionKind::Provider,
-                                            |button| button.primary(),
+                                    div()
+                                        .flex()
+                                        .justify_between()
+                                        .items_center()
+                                        .gap_3()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(rgb(0x9ba3af))
+                                                .child(locale.text("呼出面板", "Global shortcut")),
                                         )
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.connection = ConnectionKind::Provider;
-                                            cx.notify();
-                                        })),
+                                        .child(
+                                            div().w(px(190.)).child(
+                                                Input::new(&self.hotkey_input)
+                                                    .small()
+                                                    .disabled(self.saving)
+                                                    .bg(rgb(0x121417))
+                                                    .rounded(px(8.))
+                                                    .font_family("Menlo"),
+                                            ),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_3()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(rgb(0x9ba3af))
+                                                .child(locale.text("界面语言", "Language")),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .gap_1()
+                                                .p_1()
+                                                .rounded(px(8.))
+                                                .bg(rgb(0x121417))
+                                                .children(
+                                                    [
+                                                        (
+                                                            "language-system",
+                                                            settings::Language::System,
+                                                            locale
+                                                                .text("跟随系统", "Follow system"),
+                                                        ),
+                                                        (
+                                                            "language-chinese",
+                                                            settings::Language::Chinese,
+                                                            "中文",
+                                                        ),
+                                                        (
+                                                            "language-english",
+                                                            settings::Language::English,
+                                                            "English",
+                                                        ),
+                                                    ]
+                                                    .into_iter()
+                                                    .map(|(id, language, label)| {
+                                                        let active = self.language == language;
+                                                        Button::new(id)
+                                                            .small()
+                                                            .rounded(px(6.))
+                                                            .label(label)
+                                                            .custom(if active {
+                                                                selected
+                                                            } else {
+                                                                plain
+                                                            })
+                                                            .when(!self.saving, |button| {
+                                                                button.bg(rgb(if active {
+                                                                    0x242830
+                                                                } else {
+                                                                    0x121417
+                                                                }))
+                                                            })
+                                                            .disabled(self.saving)
+                                                            .on_click(cx.listener(
+                                                                move |this, _, _, cx| {
+                                                                    this.language = language;
+                                                                    cx.notify();
+                                                                },
+                                                            ))
+                                                    }),
+                                                ),
+                                        ),
                                 ),
-                        )
-                        .child(fields)
-                        .child(
-                            Button::new("save-connection")
-                                .small()
-                                .label(if self.saving {
-                                    "正在保存…"
-                                } else {
-                                    "保存接入设置"
-                                })
-                                .disabled(self.saving || running)
-                                .on_click(cx.listener(Self::save_connection)),
-                        )
-                        .child(div().text_sm().child("全局快捷键 · 冲突时保留原绑定"))
-                        .child(Input::new(&self.hotkey_input))
-                        .child(
-                            Button::new("apply-hotkey")
-                                .small()
-                                .label("应用快捷键")
-                                .disabled(self.saving)
-                                .on_click(cx.listener(Self::apply_hotkey)),
                         ),
                 )
                 .child(
                     div()
-                        .text_xs()
-                        .text_color(rgb(0xf4c385))
-                        .child(self.notice.clone()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(0x778489))
-                        .child("Esc 返回会话 · 草稿和回答保持不变"),
+                        .flex()
+                        .flex_shrink_0()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_xs()
+                                .text_color(rgb(0xe5a93b))
+                                .child(locale.message(&self.notice)),
+                        )
+                        .child(
+                            Button::new("cancel-settings")
+                                .small()
+                                .ghost()
+                                .label(locale.text("取消", "Cancel"))
+                                .disabled(self.saving)
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.dismiss(window, cx)),
+                                ),
+                        )
+                        .child(
+                            Button::new("save-settings")
+                                .small()
+                                .rounded(px(16.))
+                                .custom(white)
+                                .when(!self.saving && !running, |button| {
+                                    // GPUI Kit tints custom idle fills toward transparency.
+                                    button.bg(rgb(0xf4f6f8)).text_color(rgb(0x121417))
+                                })
+                                .label(if self.saving {
+                                    locale.text("保存中…", "Saving…")
+                                } else {
+                                    locale.text("保存", "Save")
+                                })
+                                .disabled(self.saving || running)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.save_settings(window, cx)
+                                })),
+                        ),
                 );
         }
         let menu_owner = cx.weak_entity();
+        let focus_owner = menu_owner.clone();
         let current_model = match self.settings.connection {
             ConnectionKind::Codex => self.settings.codex_model.clone(),
             ConnectionKind::Provider => self.settings.model.clone(),
         };
         let choices = self.settings.model_choices();
+        let default_model = locale.text("Codex 默认模型", "Codex default");
         let picker = Button::new("model-picker")
             .ghost()
             .small()
-            .max_w(px(320.))
+            .rounded(px(14.))
+            .bg(rgb(0x242830))
+            .text_color(rgb(0xf0f2f5))
+            .text_size(px(12.))
+            .font_family("Menlo")
+            .h(px(28.))
+            .max_w(px(280.))
+            .icon(gpui_kit::component::Icon::new(Glyph::Dot).text_color(rgb(0x38d9b8)))
             .label(if current_model.is_empty() {
-                "Codex 默认模型".into()
+                default_model.into()
             } else {
                 current_model.clone()
             })
-            .icon(IconName::ChevronDown)
-            .accessibility_label("选择模型")
+            .dropdown_caret(true)
+            .accessibility_label(locale.text("选择模型", "Choose model"))
             .disabled(running || self.saving)
-            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |mut menu, _, _| {
-                menu = menu.label("当前服务 · 常用模型");
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |mut menu, window, _| {
+                // Keep the panel header and bottom toolbar clear, even on a small display.
+                let available = (window.viewport_size().height - px(96.)).clamp(px(46.), px(300.));
+                // The heading, divider, and menu padding occupy about 44 pt in addition to the rows.
+                let needs_scroll = px(44. + (choices.len() + 1) as f32 * 34.) > available;
+                menu = menu
+                    .min_w(px(224.))
+                    .max_w(px(340.))
+                    .max_h(available)
+                    .scrollable(needs_scroll)
+                    .check_side(gpui_kit::component::Side::Left)
+                    .label(locale.text("模型", "Models"));
                 for model in &choices {
                     let owner = menu_owner.clone();
                     let selected = model.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(if model.is_empty() {
-                            "Codex 默认模型".into()
-                        } else {
-                            model.clone()
-                        })
-                        .checked(model == &current_model)
-                        .on_click(move |_, window, cx| {
-                            let _ = owner
-                                .update(cx, |this, cx| this.select_model(&selected, window, cx));
-                        }),
-                    );
+                    let checked = model == &current_model;
+                    let name: SharedString = if model.is_empty() {
+                        default_model.into()
+                    } else {
+                        model.clone().into()
+                    };
+                    let mut row = PopupMenuItem::element(move |_, _| {
+                        div()
+                            .id("model-title")
+                            .aria_label(name.clone())
+                            .flex()
+                            .items_center()
+                            .h(px(32.))
+                            .min_w_0()
+                            .flex_1()
+                            .font_family("Menlo")
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::NORMAL)
+                            .child(div().truncate().child(name.clone()))
+                    })
+                    .checked(checked);
+                    if checked {
+                        row = row.icon(
+                            gpui_kit::component::Icon::new(Glyph::Check).text_color(rgb(0x38d9b8)),
+                        );
+                    }
+                    menu = menu.item(row.on_click(move |_, window, cx| {
+                        let _ =
+                            owner.update(cx, |this, cx| this.select_model(&selected, window, cx));
+                    }));
                 }
                 let owner = menu_owner.clone();
-                menu.separator()
-                    .item(PopupMenuItem::new("自定义模型 / 接入设置…").on_click(
-                        move |_, window, cx| {
-                            let _ = owner.update(cx, |this, cx| {
-                                this.connection = this.settings.connection;
-                                this.settings_open = true;
-                                this.resize(window, cx);
-                                let field = if this.connection == ConnectionKind::Codex {
-                                    &this.codex_model_input
-                                } else {
-                                    &this.provider_model
-                                };
-                                field.update(cx, |input, cx| input.focus(window, cx));
-                                cx.notify();
-                            });
-                        },
-                    ))
+                menu.separator().item(
+                    PopupMenuItem::element(move |_, _| {
+                        div()
+                            .id("custom-model-title")
+                            .aria_label(locale.text("自定义…", "Custom…"))
+                            .h(px(32.))
+                            .flex()
+                            .items_center()
+                            .text_size(px(13.))
+                            .child(locale.text("自定义…", "Custom…"))
+                    })
+                    .icon(Glyph::SlidersHorizontal)
+                    .on_click(move |_, window, cx| {
+                        let _ = owner.update(cx, |this, cx| {
+                            this.connection = this.settings.connection;
+                            this.settings_open = true;
+                            this.resize(window, cx);
+                            let field = if this.connection == ConnectionKind::Codex {
+                                &this.codex_model_input
+                            } else {
+                                &this.provider_model
+                            };
+                            field.update(cx, |input, cx| input.focus(window, cx));
+                            cx.notify();
+                        });
+                    }),
+                )
+            })
+            .on_open_change(move |open, window, cx| {
+                if !open {
+                    let _ = focus_owner.update(cx, |this, cx| {
+                        if !this.settings_open && this.preview.is_none() {
+                            this.input.update(cx, |input, cx| input.focus(window, cx));
+                        }
+                    });
+                }
             });
+        let has_turns = self.session.current_run().is_some();
         root = root.child(
             div()
-                .flex()
+                .h(px(32.))
                 .flex_shrink_0()
+                .flex()
                 .items_center()
                 .justify_between()
-                .gap_2()
                 .child(
                     div()
                         .id("drag-handle")
                         .cursor_move()
+                        .flex_1()
                         .flex()
+                        .items_center()
                         .gap_2()
                         .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
-                        .child(div().text_color(rgb(0x5adfd0)).child("Assistant"))
-                        .child(div().text_xs().text_color(rgb(0x9aa6ab)).child("临时会话")),
+                        .child(img(self.brand.clone()).size(px(16.)))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("lvsoso"),
+                        )
+                        .child(
+                            div()
+                                .px_1p5()
+                                .py(px(2.))
+                                .rounded_full()
+                                .bg(rgb(0x242830))
+                                .text_size(px(11.))
+                                .text_color(rgb(0x9ba3af))
+                                .child(locale.text("临时", "Temporary")),
+                        ),
                 )
                 .child(
                     div()
                         .flex()
+                        .items_center()
                         .gap_1()
-                        .when(!self.session.runs().is_empty(), |row| {
+                        .when(has_turns, |row| {
+                            let (icon, label) = if self.answers_expanded {
+                                (
+                                    Glyph::ChevronUp,
+                                    locale.text("收起回答", "Collapse conversation"),
+                                )
+                            } else {
+                                (
+                                    Glyph::ChevronDown,
+                                    locale.text("展开回答", "Expand conversation"),
+                                )
+                            };
                             row.child(
-                                Button::new("toggle-answers")
-                                    .ghost()
-                                    .small()
-                                    .label(if self.answers_expanded {
-                                        "收起回答"
-                                    } else {
-                                        "展开回答"
-                                    })
+                                chat_icon("toggle-answers", icon, label)
+                                    .aria_expanded(self.answers_expanded)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.answers_expanded = !this.answers_expanded;
                                         this.resize(window, cx);
@@ -920,37 +1341,18 @@ impl Render for Panel {
                                     })),
                             )
                         })
-                        .when(
-                            self.session.current_run().is_some_and(|run| {
-                                matches!(run.status, RunStatus::Failed | RunStatus::Cancelled)
-                            }),
-                            |row| {
-                                row.child(
-                                    Button::new("retry").ghost().small().label("重试").on_click(
-                                        cx.listener(|this, _, window, cx| this.retry(window, cx)),
-                                    ),
-                                )
-                            },
+                        .child(
+                            chat_icon(
+                                "new-session",
+                                Glyph::SquarePen,
+                                locale.text("新问题", "New chat"),
+                            )
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.new_session(window, cx)),
+                            ),
                         )
                         .child(
-                            Button::new("copy")
-                                .ghost()
-                                .small()
-                                .label("复制")
-                                .disabled(self.session.current_run().is_none())
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if let Some(run) = this.session.current_run() {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            run.answer.clone(),
-                                        ));
-                                    }
-                                })),
-                        )
-                        .child(
-                            Button::new("settings")
-                                .ghost()
-                                .small()
-                                .label("设置")
+                            chat_icon("settings", Glyph::Settings, locale.text("设置", "Settings"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.settings_open = true;
                                     this.hotkey_input
@@ -961,7 +1363,7 @@ impl Render for Panel {
                         ),
                 ),
         );
-        if self.answers_expanded && !self.session.runs().is_empty() {
+        if self.answers_expanded && has_turns {
             root = root.child(
                 div()
                     .id("responses")
@@ -970,191 +1372,372 @@ impl Render for Panel {
                     .overflow_y_scroll()
                     .flex()
                     .flex_col()
-                    .gap_3()
-                    .children(self.session.runs().iter().map(|run| {
-                        let question = run
-                            .input
+                    .gap_4()
+                    .children(
+                        self.session
+                            .runs()
                             .iter()
-                            .filter_map(|block| match block {
-                                ContentBlock::Text(text) => Some(text.as_str()),
-                                _ => None,
-                            })
-                            .collect::<Vec<_>>()
-                            .join("\n");
-                        let images = run
-                            .input
-                            .iter()
-                            .filter(|block| matches!(block, ContentBlock::Image(_)))
-                            .count();
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .when(run.retry_of.is_none(), |element| {
-                                element.child(div().text_sm().text_color(rgb(0x9ca9ad)).child(
-                                    format!(
-                                        "{}{}",
-                                        question,
-                                        if images > 0 {
-                                            format!("  [{images} 张图片]")
-                                        } else {
-                                            String::new()
-                                        }
-                                    ),
-                                ))
-                            })
-                            .when(run.retry_of.is_some(), |element| {
-                                element.child(
-                                    div().text_xs().text_color(rgb(0x9ca9ad)).child("重新回答"),
-                                )
-                            })
-                            .when(run.status == RunStatus::Cancelled, |element| {
-                                element.child(
-                                    div().text_xs().text_color(rgb(0xf4c385)).child("已停止"),
-                                )
-                            })
-                            .when_some(run.error.clone(), |element, error| {
-                                element.child(
-                                    div()
-                                        .text_sm()
-                                        .text_color(rgb(0xf4c385))
-                                        .child(format!("请求失败：{error}")),
-                                )
-                            })
-                            .child(
-                                TextView::markdown(
-                                    ("answer", run.key.request_id),
-                                    run.answer.clone(),
-                                )
-                                .selectable(true),
-                            )
-                    })),
+                            .map(|run| self.render_turn(run, cx)),
+                    ),
             );
         }
         let mut composer = div()
             .id("composer")
-            .mt_auto()
             .flex()
             .flex_col()
-            .gap_3()
-            .flex_shrink_0();
+            .gap_2()
+            .when(self.answers_expanded && has_turns, |card| {
+                card.flex_shrink_0()
+            })
+            .when(!(self.answers_expanded && has_turns), |card| {
+                card.flex_1().min_h_0()
+            })
+            .rounded(px(12.))
+            .border_1()
+            .border_color(rgb(0x2a2f38))
+            .when(
+                self.input.read(cx).focus_handle(cx).is_focused(window),
+                |card| card.border_color(rgb(0x28554d)),
+            )
+            .px_3()
+            .py_2p5()
+            .bg(rgb(0x1a1d22));
         if !self.draft_images.is_empty() {
-            composer = composer.child(div().flex().gap_2().children(self.draft_images.iter().map(
-                |attachment| {
+            composer = composer.child(div().flex().gap_2().flex_shrink_0().children(
+                self.draft_images.iter().map(|attachment| {
                     let id = attachment.id;
                     let mut tile = div()
-                        .id(("image", id))
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .w(px(118.));
+                        .size(px(56.))
+                        .relative()
+                        .overflow_hidden()
+                        .rounded(px(8.))
+                        .bg(rgb(0x242830));
                     if let Some(preview) = &attachment.preview {
                         tile = tile.child(
-                            div()
-                                .id(("preview", id))
-                                .cursor_pointer()
+                            Button::new(("preview", id))
+                                .ghost()
+                                .size_full()
+                                .p_0()
+                                .tooltip(locale.text("预览图片", "Preview image"))
+                                .accessibility_label(locale.text("预览图片", "Preview image"))
+                                .child(
+                                    img(preview.clone())
+                                        .size(px(56.))
+                                        .object_fit(ObjectFit::Cover),
+                                )
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.preview = Some(id);
                                     this.input.update(cx, |input, cx| input.focus(window, cx));
                                     cx.notify();
-                                }))
-                                .child(
-                                    img(preview.clone())
-                                        .w(px(112.))
-                                        .h(px(62.))
-                                        .object_fit(ObjectFit::Contain),
-                                ),
+                                })),
                         );
                     } else {
-                        tile = tile.child(div().h(px(62.)).text_xs().child("正在读取图片…"));
-                    }
-                    if let Some(image) = &attachment.prepared {
-                        tile = tile.child(div().text_xs().child(format!(
-                            "{}×{} · {} KB",
-                            image.width,
-                            image.height,
-                            image.bytes.len() / 1024
-                        )));
+                        tile = tile.child(
+                            div()
+                                .size_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_xs()
+                                .text_color(rgb(0x9ba3af))
+                                .child(locale.text("读取中", "Loading")),
+                        );
                     }
                     tile.child(
-                        Button::new(("remove", id))
-                            .ghost()
+                        div().absolute().top(px(1.)).right(px(1.)).child(
+                            chat_icon(
+                                ("remove", id),
+                                Glyph::X,
+                                locale.text("移除图片", "Remove image"),
+                            )
                             .xsmall()
-                            .label("移除")
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.draft_images.retain(|image| image.id != id);
-                                this.resize(window, cx);
-                                cx.notify();
-                            })),
+                            .size(px(18.))
+                            .rounded(px(9.))
+                            .bg(rgb(0x121417))
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.draft_images.retain(|image| image.id != id);
+                                    this.resize(window, cx);
+                                    cx.notify();
+                                },
+                            )),
+                        ),
                     )
-                },
-            )));
+                }),
+            ));
         }
         if !self.notice.is_empty() {
             composer = composer.child(
                 div()
+                    .id("notice")
+                    .max_h(px(36.))
+                    .overflow_y_scroll()
                     .text_xs()
-                    .text_color(rgb(0xf4c385))
-                    .child(self.notice.clone()),
+                    .text_color(rgb(0xe5a93b))
+                    .child(locale.message(&self.notice)),
             );
         }
+        let primary = if running {
+            chat_icon(
+                "stop",
+                Glyph::Square,
+                locale.text("停止回答", "Stop response"),
+            )
+            .bg(rgb(0xe5534b))
+            .text_color(rgb(0x121417))
+            .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
+        } else {
+            chat_icon("send", Glyph::ArrowUp, locale.text("发送", "Send"))
+                .bg(rgb(0xf4f6f8))
+                .text_color(rgb(0x121417))
+                .disabled(pending || self.saving)
+                .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
+        };
         root.child(
             composer
                 .child(
-                    Textarea::new(&self.input).on_paste(move |item, window, cx| {
-                        weak.update(cx, |this, cx| this.paste(item, window, cx))
-                            .unwrap_or(false)
-                    }),
+                    Textarea::new(&self.input)
+                        .appearance(false)
+                        .bordered(false)
+                        .aria_label(locale.text("问题", "Message"))
+                        .text_sm()
+                        .on_paste(move |item, window, cx| {
+                            weak.update(cx, |this, cx| this.paste(item, window, cx))
+                                .unwrap_or(false)
+                        }),
                 )
                 .child(
                     div()
+                        .mt_auto()
                         .flex()
+                        .flex_shrink_0()
                         .items_center()
                         .justify_between()
-                        .gap_2()
-                        .child(picker)
                         .child(
                             div()
                                 .flex()
-                                .gap_2()
+                                .items_center()
+                                .gap_1()
+                                .child(picker)
                                 .child(
-                                    Button::new("new-session")
-                                        .ghost()
-                                        .small()
-                                        .label("新问题")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.new_session(window, cx)
-                                        })),
+                                    chat_icon(
+                                        "paste-image",
+                                        Glyph::Paperclip,
+                                        locale.text("粘贴剪贴板图片", "Paste image from clipboard"),
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, window, cx| {
+                                            let handled = cx
+                                                .read_from_clipboard()
+                                                .is_some_and(|item| this.paste(&item, window, cx));
+                                            if !handled {
+                                                this.notice =
+                                                    "剪贴板中没有图片。请先复制图片或截图。".into();
+                                            }
+                                            this.input
+                                                .update(cx, |input, cx| input.focus(window, cx));
+                                            cx.notify();
+                                        },
+                                    )),
                                 )
-                                .child(if running {
-                                    Button::new("stop")
-                                        .small()
-                                        .label("停止")
-                                        .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
-                                } else {
-                                    Button::new("send")
-                                        .primary()
-                                        .small()
-                                        .label("发送")
-                                        .disabled(pending || self.saving)
-                                        .on_click(
-                                            cx.listener(|this, _, window, cx| {
-                                                this.send(window, cx)
-                                            }),
-                                        )
-                                }),
+                                .child(
+                                    chat_icon(
+                                        "voice",
+                                        Glyph::Mic,
+                                        locale
+                                            .text("语音输入尚未开放", "Voice input is unavailable"),
+                                    )
+                                    .text_color(rgb(0x646c79))
+                                    .disabled(true),
+                                ),
+                        )
+                        .child(primary.rounded(px(16.)).size(px(28.))),
+                ),
+        )
+    }
+}
+
+/// Render a keyboard-accessible icon action with the same label for hover and assistive tools.
+fn chat_icon(
+    id: impl Into<ElementId>,
+    icon: gpui_kit::assets::IconName,
+    label: &'static str,
+) -> Button {
+    Button::new(id)
+        .ghost()
+        .small()
+        .size(px(28.))
+        .rounded(px(8.))
+        .icon(icon)
+        .text_color(rgb(0x9ba3af))
+        .tooltip(label)
+        .accessibility_label(label)
+}
+
+impl Panel {
+    /// Keep each answer and its actions bound to the request that produced it.
+    fn render_turn(&self, run: &desktop_assistant::core::Run, cx: &Context<Self>) -> Div {
+        use gpui_kit::assets::IconName as Glyph;
+        let locale = self.locale;
+        let id = run.key.request_id;
+        let mut turn = div().flex().flex_col().flex_shrink_0().gap_2();
+        if run.retry_of.is_none() {
+            let mut prompt = div()
+                .max_w(relative(0.88))
+                .min_w_0()
+                .rounded(px(12.))
+                .bg(rgb(0x242830))
+                .p_3()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_size(px(13.));
+            for block in &run.input {
+                match block {
+                    ContentBlock::Text(text) if !text.is_empty() => {
+                        prompt = prompt.child(div().min_w_0().child(text.clone()));
+                    }
+                    ContentBlock::Image(id) => {
+                        if let Some(image) = self
+                            .sent_images
+                            .iter()
+                            .find(|a| a.id == *id)
+                            .and_then(|a| a.preview.clone())
+                        {
+                            prompt = prompt.child(
+                                img(image)
+                                    .size(px(48.))
+                                    .rounded(px(6.))
+                                    .object_fit(ObjectFit::Cover),
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            turn = turn.child(div().flex().justify_end().child(prompt));
+        }
+        let mut body = div().flex().flex_1().min_w_0().flex_col().gap_1();
+        if run.retry_of.is_some() {
+            body = body.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(0x9ba3af))
+                    .child(locale.text("重新回答", "Retry")),
+            );
+        }
+        if !run.answer.is_empty() {
+            body = body.child(
+                TextView::markdown(("answer", id), run.answer.clone())
+                    .selectable(true)
+                    .text_sm()
+                    .line_height(px(22.))
+                    .style(
+                        gpui_kit::component::text::TextViewStyle::default().code_block(
+                            StyleRefinement::default().bg(rgb(0x0c1211)).rounded(px(8.)),
                         ),
-                )
+                    )
+                    .inline_code_style(
+                        StyleRefinement::default()
+                            .bg(rgb(0x242830))
+                            .text_color(rgb(0x72ddc9)),
+                    )
+                    .code_block_actions(move |block, _, _| {
+                        let code = block.code();
+                        let offset = block.span.map_or(0, |span| span.start);
+                        chat_icon(
+                            ("copy-code", offset),
+                            Glyph::Copy,
+                            locale.text("复制代码", "Copy code"),
+                        )
+                        .xsmall()
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(code.to_string()));
+                        })
+                    }),
+            );
+        }
+        let status = match run.status {
+            RunStatus::Starting => Some((
+                locale.text("等待回答", "Waiting for response").to_owned(),
+                0x38d9b8,
+            )),
+            RunStatus::Streaming => {
+                Some((locale.text("正在回答", "Generating").to_owned(), 0x38d9b8))
+            }
+            RunStatus::Cancelled => Some((locale.text("已停止", "Stopped").to_owned(), 0xe5a93b)),
+            RunStatus::Failed => Some((
+                run.error
+                    .as_deref()
+                    .map(|error| locale.message(error))
+                    .unwrap_or_else(|| locale.text("请求失败", "Request failed").to_owned()),
+                0xe5a93b,
+            )),
+            RunStatus::Completed => None,
+        };
+        if let Some((text, color)) = status {
+            body = body.child(div().text_xs().text_color(rgb(color)).child(text));
+        }
+        let retryable = matches!(run.status, RunStatus::Cancelled | RunStatus::Failed)
+            && self
+                .session
+                .current_run()
+                .is_some_and(|last| last.key == run.key);
+        if !run.answer.is_empty() || retryable {
+            let key = run.key;
+            body = body.child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .when(!run.answer.is_empty(), |row| {
+                        row.child(
+                            chat_icon(
+                                ("copy", id),
+                                Glyph::Copy,
+                                locale.text("复制此回答", "Copy response"),
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    if let Some(answer) =
+                                        this.session.runs().iter().find(|r| r.key == key)
+                                    {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            answer.answer.clone(),
+                                        ));
+                                    }
+                                },
+                            )),
+                        )
+                    })
+                    .when(retryable, |row| {
+                        row.child(
+                            chat_icon(
+                                ("retry", id),
+                                Glyph::RotateCw,
+                                locale.text("重试此回答", "Retry response"),
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| this.retry(window, cx))),
+                        )
+                    }),
+            );
+        }
+        turn.child(
+            div()
+                .flex()
+                .gap_2()
+                .items_start()
                 .child(
                     div()
+                        .size(px(20.))
+                        .flex_shrink_0()
                         .flex()
-                        .justify_between()
-                        .gap_2()
-                        .text_xs()
-                        .text_color(rgb(0x778489))
-                        .child(status)
-                        .child("Enter 发送 · Shift+Enter 换行 · Esc 收起"),
-                ),
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(rgb(0x17332f))
+                        .child(img(self.brand.clone()).size(px(13.))),
+                )
+                .child(body),
         )
     }
 }

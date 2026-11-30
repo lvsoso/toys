@@ -2,8 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Desktop Assistant P0</string>
-  <key>CFBundleDisplayName</key><string>Desktop Assistant P0</string>
+  <key>CFBundleName</key><string>lvsoso</string>
+  <key>CFBundleDisplayName</key><string>lvsoso</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key>
+  <array><string>en</string><string>zh-Hans</string></array>
   <key>CFBundleIdentifier</key><string>local.desktop-assistant.p0</string>
   <key>CFBundleExecutable</key><string>desktop-assistant</string>
   <key>CFBundlePackageType</key><string>APPL</string>

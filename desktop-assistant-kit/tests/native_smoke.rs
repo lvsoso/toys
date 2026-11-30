@@ -30,7 +30,7 @@ use gpui_kit::{
 #[cfg(target_os = "macos")]
 fn main() {
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(gpui_kit::assets::AllAssets)
         .run(|cx| {
             if let Err(error) = start(cx) {
                 eprintln!("FAIL native smoke startup: {error}\nSUMMARY 0 passed, 1 failed");
@@ -55,7 +55,11 @@ fn start(cx: &mut App) -> Result<(), String> {
     let desktop = platform::Desktop::new(sender)?;
     let runtime = runtime::Runtime::simulated()?;
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::centered(None, size(px(560.), px(245.)), cx)),
+        window_bounds: Some(WindowBounds::centered(
+            None,
+            size(px(ui::PANEL_WIDTH), px(ui::COMPACT_HEIGHT)),
+            cx,
+        )),
         titlebar: None,
         kind: WindowKind::Floating,
         window_background: WindowBackgroundAppearance::Transparent,

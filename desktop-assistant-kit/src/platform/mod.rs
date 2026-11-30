@@ -12,4 +12,4 @@ pub enum PlatformEvent {
 mod macos;
 
 #[cfg(target_os = "macos")]
-pub use macos::{Desktop, PanelWindow, accessory_mode, activate_existing};
+pub use macos::{Desktop, PanelWindow, accessory_mode, activate_existing, interface_locale};

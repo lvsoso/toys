@@ -39,7 +39,7 @@ fn run() -> Result<(), String> {
     }
     let (sender, events) = async_channel::bounded(32);
     let reopen = sender.clone();
-    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    let app = gpui_kit::application().with_assets(gpui_kit::assets::AllAssets);
     app.on_reopen(move |_| {
         let _ = reopen.try_send(PlatformEvent::Open);
     });
@@ -80,7 +80,11 @@ fn run() -> Result<(), String> {
             }
         };
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(None, size(px(560.), px(245.)), cx)),
+            window_bounds: Some(WindowBounds::centered(
+                None,
+                size(px(ui::PANEL_WIDTH), px(ui::COMPACT_HEIGHT)),
+                cx,
+            )),
             titlebar: None,
             kind: WindowKind::Floating,
             window_background: WindowBackgroundAppearance::Transparent,

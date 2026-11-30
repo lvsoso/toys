@@ -58,6 +58,7 @@ flowchart TB
 | `src/providers/chat.rs` / `codex.rs` | Chat Completions SSE / Codex App Server 协议与错误映射 |
 | `src/runtime.rs` | Tokio 生命周期、有界通道、取消、任务回收 |
 | `src/settings.rs` | 非敏感 JSON 设置、地址校验、macOS Keychain |
+| `src/language.rs` | 界面语言选项、系统语言标签映射、运行状态与错误提示的双语显示 |
 | `src/attachments.rs` | 内存图片校验与缩略图 |
 | `src/platform/` | 快捷键、菜单栏、原生窗口位置与焦点 |
 

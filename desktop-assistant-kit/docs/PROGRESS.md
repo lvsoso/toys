@@ -1,10 +1,30 @@
 # 实施进度与续接记录
 
-最后更新：2026-11-30
+最后更新：2026-12-01
 
 ## 当前阶段
 
 **P1 双接入已实现，验收未齐。本地 Codex、DeepSeek 和 Gemini 已完成真实请求验证；底部输入区和模型菜单已实现并实机验收。DeepSeek Keychain 保存和重启后读取通过；Gemini 保存后调用通过。P0 未完成的真实桌面验收继续保留。**
+
+## Stitch v2（2026-12-01）
+
+- 紧凑输入、展开对话、设置和模型菜单已按 v2 调整。品牌为 lvsoso，菜单栏使用单色模板图标。macOS 应用标识、钥匙串服务和现有包路径沿用原值。
+- 模型浮层使用当前服务的型号与实际选中项。常用列表直接展示，长列表可滚动。菜单在面板内向上弹出，空输入窗口高 250 点，顶栏与常用选项可以同时显示。设置的“通用”区域提供快捷键和语言，跟随系统时以 macOS 首选语言决定中文或英文。保存后更新现有输入框、错误提示与菜单，保留当前会话原文。
+- 单元测试 20 项、运行时测试 1 项、HTTP 集成测试 7 项、隔离 Codex 测试及原生窗口测试 18 项全部通过。使用 `cargo test --locked --lib --bin desktop-assistant`、`cargo test --locked --test providers --test codex_smoke`、`cargo test --locked --test native_smoke`。Clippy、Cargo fmt 和 smoke 文件独立 rustfmt 检查通过。
+- 双语实机验证使用独立进程、临时配置和模拟回答。已核对旧配置兼容、显式保存英语后进入第二进程恢复、取消语言编辑、系统菜单的图像模板和双语标题。原生键盘事件验证模型菜单的方向键、Enter 保存、Esc 返回输入和进入自定义设置；较长列表可滚动到自定义入口。共保留 11 张原生截图，覆盖两种语言和保存后状态。对话通过正常发送入口与模拟流生成。截图见[紧凑输入](evidence/stitch-v2-zh-02-attachment.png)、[展开对话](evidence/stitch-v2-zh-03-chat.png)、[中文设置](evidence/stitch-v2-zh-04-settings.png)、[英文设置](evidence/stitch-v2-en-04-settings.png)与[模型菜单](evidence/stitch-v2-en-05-models.png)。
+- 首次中文截图驱动在完成六项检查后于 AppKit 的 Touch Bar 观察器清理时异常退出。最终双语流程分别通过六项检查，两个进程均正常退出；补拍对话的两个进程也正常退出。首次异常的根因尚未确认。没有更改系统语言或使用真实账户发起请求，多屏及真实系统输入法候选仍沿用现有验收边界。
+- `bash scripts/package.sh release` 完成本机 x86_64 应用包构建。plist、签名和包内可执行文件已核验，release 与包内 Mach-O UUID 均为 `3002CA4E-805A-3099-95DA-385DBE0404E1`。已运行的实例保留其临时会话。
+
+## 原生界面改版（2026-12-01）
+
+- 用 `.stitch/designs` 中的三张原稿更新紧凑输入、展开对话与设置页。面板宽 580 点，紧凑态高 218 点，带草稿图片时高 278 点，展开对话高 620 点，设置页高 548 点。原生窗口仍按显示器可用区域限制实际尺寸。
+- 新输入卡包括当前模型、主动粘贴图片、禁用的麦克风和发送／停止。每条回答及其中的代码块都可以复制。停止或失败的最后一次回答可以重试。长草稿在输入框内滚动。
+- 设置统一保存接入参数和快捷键。取消、返回、Esc 丢弃本轮编辑和待保存的密钥。冲突保留原热键。写入失败时应用尝试恢复旧配置和注册状态，回滚失败会显示提示。普通配置文件与系统钥匙串分别写入，强制终止进程仍可能打断保存。
+- 在 Intel macOS 15.3 上，`cargo test --locked --lib --bin desktop-assistant` 通过 18 项库测试及 1 项运行时测试。`cargo test --locked --test providers --test codex_smoke` 通过 7 项 HTTP 用例及隔离 Codex 测试。`cargo test --locked --test native_smoke` 通过 18 项原生窗口检查，包含 Esc 丢弃设置编辑、热键保存冲突、附件预览、长草稿和流式停止／重试。
+- 额外用临时原生窗口执行两项保存检查。仅将设置目录指向测试目录，验证统一保存后返回会话并能回读配置，以及阻止普通文件写入时恢复原热键且旧配置可读。
+- `cargo clippy --locked --all-targets --test native_smoke --test codex_smoke -- -D warnings`、`cargo fmt --all -- --check` 与 include 文件的独立 rustfmt 均通过。`bash scripts/package.sh release` 构建成功，应用包的 plist 和本地签名通过验证，包内与 release 可执行文件 UUID 均为 `00A49FD6-C6FB-3B86-B1CD-CA7E524623FC`。
+- 已核对十张本机窗口截图，包括[带附件输入](evidence/stitch-02-attachment.png)、[展开对话](evidence/stitch-05-expanded-chat.png)、[Provider 设置](evidence/stitch-08-settings-provider.png)、[Codex 设置](evidence/stitch-09-settings-codex.png)与[模型菜单](evidence/stitch-10-model-menu.png)。实际点击验证了缩略图预览、关闭、移除，以及设置和模型菜单入口。
+- 本轮截图使用模拟回答。真实账户、系统输入法候选交互、真实密钥写入和多显示器场景未重新验收。生成新包时保留了已运行的旧实例与其临时会话。
 
 ## 已实现
 

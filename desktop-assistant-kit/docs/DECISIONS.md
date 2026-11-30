@@ -49,6 +49,13 @@
 - D-32：用户确认将输入区固定到底部，并增加聊天模型菜单。沿用 GPUI Kit DropdownMenu，不增加模型管理框架。菜单只切换当前服务的模型，保存成功后生效；跨服务切换仍通过设置并要求新建会话。常用型号为预设，保留自定义入口，不声称查询了账户可用模型。
 - D-33：Gemini 文字请求复用现有 Chat Completions SSE Provider，官方基础地址为 `https://generativelanguage.googleapis.com/v1beta/openai/`。预设模型为 `gemini-3.5-flash-lite`，同时提供 `gemini-4-hydrogen`；DeepSeek 提供 `deepseek-flash` 与 `deepseek-v4-pro`。型号依据 2026-11-30 官方文档，不将免费层写成无限额度或账户保证。来源：[Gemini 接入](https://aistudio.google.com/docs/openai)、[Gemini 价格](https://aistudio.google.com/docs/pricing)、[DeepSeek 型号](https://api-docs.deepseek.com/quick_start/pricing/)。不新增协议、依赖或设置字段；Gemini 真实调用单独记录验收状态。
 
+## 桌面界面改版（2026-12-01）
+
+- D-34：紧凑输入、展开对话和设置以 `.stitch/designs` 为视觉依据，继续使用 GPUI 原生面板。模型名称来自当前配置，回形针只主动粘贴图片，麦克风保留为禁用入口。
+- D-35：接入和快捷键由同一个保存按钮应用。取消、返回和 Esc 恢复已保存的设置并丢弃输入中的密钥。聊天中的模型菜单仍只保存所选模型。
+- D-36：Stitch v2 使用小写品牌 lvsoso 和系统菜单栏模板图标。沿用应用标识、设置目录和钥匙串服务。保存的 `language` 值为 `system`、`zh-CN` 或 `en`，旧配置缺省为 `system`。界面语言独立于会话内容和请求模型。
+- D-37：模型菜单采用设计系统中的简短标签、实际型号与选中标记。继续使用 Kit 菜单的键盘导航，受限高度下允许滚动。
+
 ## 首轮核实清单
 
 - 实际首发 OS、系统版本和硬件架构。
