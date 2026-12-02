@@ -51,6 +51,7 @@ fn run() -> Result<(), String> {
             KeyBinding::new("escape", ui::Dismiss, Some("AssistantPanel")),
             KeyBinding::new("cmd-n", ui::NewSession, Some("AssistantPanel")),
             KeyBinding::new("cmd-.", ui::Stop, Some("AssistantPanel")),
+            KeyBinding::new("cmd-shift-p", ui::TogglePin, Some("AssistantPanel")),
         ]);
         let mut desktop = match Desktop::new(sender) {
             Ok(desktop) => desktop,
@@ -85,18 +86,23 @@ fn run() -> Result<(), String> {
                 size(px(ui::PANEL_WIDTH), px(ui::COMPACT_HEIGHT)),
                 cx,
             )),
+            window_min_size: Some(size(px(ui::MIN_PANEL_WIDTH), px(ui::MIN_PANEL_HEIGHT))),
             titlebar: None,
             kind: WindowKind::Floating,
             window_background: WindowBackgroundAppearance::Transparent,
             show: false,
             focus: false,
-            is_resizable: false,
+            is_resizable: true,
             is_minimizable: false,
             app_id: Some("local.desktop-assistant.p0".into()),
             ..Default::default()
         };
         match gpui_kit::open_window(options, cx, |window, cx| {
-            cx.new(|cx| ui::Panel::new(desktop, events, preferences, runtime, window, cx))
+            cx.new(|cx| {
+                let mut panel = ui::Panel::new(desktop, events, preferences, runtime, window, cx);
+                panel.enable_position_persistence(directory);
+                panel
+            })
         }) {
             Ok((handle, panel)) => {
                 let _ = handle.update(cx, |_, window, cx| {

@@ -50,6 +50,7 @@ fn start(cx: &mut App) -> Result<(), String> {
         KeyBinding::new("escape", ui::Dismiss, Some("AssistantPanel")),
         KeyBinding::new("cmd-n", ui::NewSession, Some("AssistantPanel")),
         KeyBinding::new("cmd-.", ui::Stop, Some("AssistantPanel")),
+        KeyBinding::new("cmd-shift-p", ui::TogglePin, Some("AssistantPanel")),
     ]);
     let (sender, events) = async_channel::bounded(32);
     let desktop = platform::Desktop::new(sender)?;
@@ -60,12 +61,13 @@ fn start(cx: &mut App) -> Result<(), String> {
             size(px(ui::PANEL_WIDTH), px(ui::COMPACT_HEIGHT)),
             cx,
         )),
+        window_min_size: Some(size(px(ui::MIN_PANEL_WIDTH), px(ui::MIN_PANEL_HEIGHT))),
         titlebar: None,
         kind: WindowKind::Floating,
         window_background: WindowBackgroundAppearance::Transparent,
         show: false,
         focus: false,
-        is_resizable: false,
+        is_resizable: true,
         is_minimizable: false,
         app_id: Some("local.desktop-assistant.p0.native-smoke".into()),
         ..Default::default()

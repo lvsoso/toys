@@ -24,10 +24,23 @@ use crate::{
     runtime,
 };
 
-actions!(assistant, [Dismiss, NewSession, Stop]);
+actions!(assistant, [Dismiss, NewSession, Stop, TogglePin]);
 
 pub(crate) const PANEL_WIDTH: f32 = 580.;
 pub(crate) const COMPACT_HEIGHT: f32 = 250.;
+pub(crate) const ATTACHMENT_HEIGHT: f32 = 278.;
+pub(crate) const EXPANDED_HEIGHT: f32 = 620.;
+pub(crate) const SETTINGS_HEIGHT: f32 = 548.;
+pub(crate) const MIN_PANEL_WIDTH: f32 = 420.;
+pub(crate) const MIN_PANEL_HEIGHT: f32 = 220.;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SizeMode {
+    Preview,
+    Settings,
+    Expanded,
+    Compact,
+}
 
 struct Attachment {
     id: u64,
@@ -48,10 +61,20 @@ pub struct Panel {
     settings: Settings,
     connection: ConnectionKind,
     language: settings::Language,
+    remember_position: bool,
+    position_directory: Option<std::path::PathBuf>,
+    last_persisted_position: Option<settings::WindowPosition>,
     locale: settings::Locale,
     saving: bool,
     quit_after_save: bool,
     answers_expanded: bool,
+    pinned: bool,
+    custom_width: Option<f32>,
+    custom_compact_height: Option<f32>,
+    custom_expanded_height: Option<f32>,
+    custom_settings_height: Option<f32>,
+    last_viewport_size: Size<Pixels>,
+    short_input: bool,
     runtime: runtime::Runtime,
     session: SessionState,
     desktop: Desktop,
@@ -91,7 +114,14 @@ impl Panel {
         theme.radius = px(12.);
         theme.colors.popover = rgb(0x1a1d22).into();
         theme.colors.popover_foreground = rgb(0xf0f2f5).into();
-        let native = PanelWindow::new(window).expect("无法取得原生面板句柄");
+        let mut native = PanelWindow::new(window, MIN_PANEL_WIDTH.into(), MIN_PANEL_HEIGHT.into())
+            .expect("无法取得原生面板句柄");
+        if settings.remember_position
+            && let Some(position) = settings.window_position
+        {
+            native.set_remembered_position(Some((position.x as f64, position.top as f64)));
+        }
+        let initial_viewport = window.viewport_size();
         window.defer(cx, |window, cx| {
             // Use the native window's corner shape; keep its full content surface one color.
             gpui_kit::base::Root::update(window, cx, |root, _, cx| {
@@ -113,11 +143,21 @@ impl Panel {
             codex_model_input,
             connection: settings.connection,
             language: settings.language,
+            remember_position: settings.remember_position,
+            position_directory: None,
+            last_persisted_position: settings.window_position,
             locale: crate::platform::interface_locale(settings.language),
             settings,
             saving: false,
             quit_after_save: false,
             answers_expanded: true,
+            pinned: false,
+            custom_width: None,
+            custom_compact_height: None,
+            custom_expanded_height: None,
+            custom_settings_height: None,
+            last_viewport_size: initial_viewport,
+            short_input: false,
             runtime,
             session: SessionState::new(),
             notice: desktop.status.clone(),
@@ -133,6 +173,7 @@ impl Panel {
         };
         panel.refresh_language(window, cx);
         panel.subscriptions.push(cx.on_app_quit(|this, cx| {
+            this.sync_saved_position(cx);
             this.stop(cx);
             this.runtime.shutdown()
         }));
@@ -156,10 +197,11 @@ impl Panel {
             }));
         panel
             .subscriptions
-            .push(cx.observe_window_activation(window, |this, window, _| {
-                if !window.is_window_active() && !this.native.is_app_active() {
-                    this.native.hide(false);
-                }
+            .push(cx.observe_window_activation(window, |this, window, cx| {
+                this.handle_deactivation(
+                    window.is_window_active() || this.native.is_app_active(),
+                    cx,
+                );
             }));
         let weak = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
@@ -172,7 +214,7 @@ impl Panel {
                     .update_in(cx, |this, window, cx| match event {
                         PlatformEvent::Toggle(id) if this.desktop.matches_hotkey(id) => {
                             if this.native.is_visible() && this.native.is_app_active() {
-                                this.native.hide(true);
+                                this.hide_panel(true, cx);
                             } else {
                                 this.show(window, cx);
                             }
@@ -203,11 +245,19 @@ impl Panel {
         panel
     }
 
+    /// Production entry enables persisting the last moved window position into settings.json.
+    /// Native smoke tests leave this disabled so they never touch user settings on disk.
+    #[allow(dead_code)]
+    pub fn enable_position_persistence(&mut self, directory: std::path::PathBuf) {
+        self.position_directory = Some(directory);
+    }
+
     pub fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let start = Instant::now();
         self.resize(window, cx);
-        self.native.show();
+        self.native.show(self.settings.remember_position);
         window.bounds_changed(cx);
+        self.last_viewport_size = window.viewport_size();
         window.activate_window();
         if self.settings_open && self.preview.is_none() {
             self.hotkey_input
@@ -221,19 +271,132 @@ impl Panel {
         });
     }
 
-    fn resize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let height = if self.settings_open && self.preview.is_none() {
-            548.
+    fn size_mode(&self) -> SizeMode {
+        if self.preview.is_some() {
+            SizeMode::Preview
+        } else if self.settings_open {
+            SizeMode::Settings
         } else if self.answers_expanded && self.session.current_run().is_some() {
-            620.
-        } else if !self.draft_images.is_empty() {
-            278.
+            SizeMode::Expanded
         } else {
-            COMPACT_HEIGHT
+            SizeMode::Compact
+        }
+    }
+
+    fn toggle_pin(&mut self, cx: &mut Context<Self>) {
+        self.pinned = !self.pinned;
+        cx.notify();
+    }
+
+    fn handle_deactivation(&mut self, active: bool, cx: &mut Context<Self>) {
+        if !self.pinned && !active {
+            self.hide_panel(false, cx);
+        }
+    }
+
+    fn captured_window_position(&mut self) -> Option<settings::WindowPosition> {
+        self.native
+            .capture_moved_position()
+            .map(|(x, top)| settings::WindowPosition {
+                x: x.round() as i32,
+                top: top.round() as i32,
+            })
+    }
+
+    fn hide_panel(&mut self, restore_focus: bool, cx: &mut Context<Self>) {
+        self.native.hide(restore_focus);
+        self.sync_saved_position(cx);
+    }
+
+    fn sync_saved_position(&mut self, cx: &mut Context<Self>) {
+        if !self.settings.remember_position {
+            return;
+        }
+        let position = self.captured_window_position();
+        self.settings.window_position = position;
+        let Some(directory) = &self.position_directory else {
+            return;
+        };
+        if self.saving || position == self.last_persisted_position {
+            return;
+        }
+        // Finish this small write before another settings transaction or process exit.
+        match settings::save_window_position(directory, position) {
+            Ok(()) => self.last_persisted_position = position,
+            Err(error) => {
+                eprintln!("保存窗口位置失败：{error}");
+                self.notice = error;
+                cx.notify();
+            }
+        }
+    }
+
+    /// Record manual user drag-resizes without subscribing to re-entrant bounds callbacks.
+    fn sync_user_resize(&mut self, window: &Window) {
+        self.native.capture_moved_position();
+        let current = window.viewport_size();
+        let width = f32::from(current.width);
+        let height = f32::from(current.height);
+        if width < MIN_PANEL_WIDTH * 0.5 || height < MIN_PANEL_HEIGHT * 0.5 {
+            return;
+        }
+        let prev_w = f32::from(self.last_viewport_size.width);
+        let prev_h = f32::from(self.last_viewport_size.height);
+        if (width - prev_w).abs() > 0.5 {
+            self.custom_width = Some(width);
+        }
+        if (height - prev_h).abs() > 0.5 {
+            match self.size_mode() {
+                SizeMode::Settings => self.custom_settings_height = Some(height),
+                SizeMode::Expanded => self.custom_expanded_height = Some(height),
+                SizeMode::Compact => self.custom_compact_height = Some(height),
+                SizeMode::Preview => {}
+            }
+        }
+        self.last_viewport_size = current;
+    }
+
+    fn resize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mode = self.size_mode();
+        if mode == SizeMode::Preview {
+            return;
+        }
+        let width = self.custom_width.unwrap_or(PANEL_WIDTH);
+        let (height, custom_height) = match mode {
+            SizeMode::Settings => (
+                self.custom_settings_height.unwrap_or(SETTINGS_HEIGHT),
+                self.custom_settings_height.is_some(),
+            ),
+            SizeMode::Expanded => (
+                self.custom_expanded_height.unwrap_or_else(|| {
+                    EXPANDED_HEIGHT.max(self.custom_compact_height.unwrap_or(COMPACT_HEIGHT))
+                }),
+                self.custom_expanded_height.is_some(),
+            ),
+            SizeMode::Compact => {
+                let height = match self.custom_compact_height {
+                    Some(custom) if !self.draft_images.is_empty() => custom.max(ATTACHMENT_HEIGHT),
+                    Some(custom) => custom,
+                    None if !self.draft_images.is_empty() => ATTACHMENT_HEIGHT,
+                    None => COMPACT_HEIGHT,
+                };
+                (height, self.custom_compact_height.is_some())
+            }
+            SizeMode::Preview => unreachable!(),
         };
         // Native resize callbacks cannot re-enter this GPUI window update.
-        self.native.set_size(PANEL_WIDTH.into(), height.into());
+        self.native.set_size(
+            width.into(),
+            height.into(),
+            if self.custom_width.is_some() {
+                1.0
+            } else {
+                0.8
+            },
+            if custom_height { 1.0 } else { 0.8 },
+        );
         window.bounds_changed(cx);
+        self.last_viewport_size = window.viewport_size();
     }
 
     fn composing(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -277,8 +440,8 @@ impl Panel {
             self.resize(window, cx);
             self.input.update(cx, |input, cx| input.focus(window, cx));
             cx.notify();
-        } else {
-            self.native.hide(true);
+        } else if !self.pinned {
+            self.hide_panel(true, cx);
         }
     }
 
@@ -534,6 +697,7 @@ impl Panel {
     fn restore_settings_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.connection = self.settings.connection;
         self.language = self.settings.language;
+        self.remember_position = self.settings.remember_position;
         for (field, value) in [
             (&self.hotkey_input, self.settings.hotkey.as_str()),
             (&self.provider_url, self.settings.base_url.as_str()),
@@ -560,9 +724,17 @@ impl Panel {
             cx.notify();
             return;
         }
+        let window_position = if self.remember_position {
+            self.captured_window_position()
+                .or(self.settings.window_position)
+        } else {
+            None
+        };
         let settings = Settings {
             language: self.language,
             hotkey: self.hotkey_input.read(cx).value().trim().to_owned(),
+            remember_position: self.remember_position,
+            window_position,
             connection: self.connection,
             base_url: self.provider_url.read(cx).value().trim().to_owned(),
             model: self.provider_model.read(cx).value().trim().to_owned(),
@@ -682,14 +854,20 @@ impl Panel {
                             });
                         }
                         this.settings = settings;
+                        this.last_persisted_position = this.settings.window_position;
+                        if !this.settings.remember_position {
+                            this.native.set_remembered_position(None);
+                        }
                         if from_form {
                             this.locale = crate::platform::interface_locale(this.settings.language);
                             this.refresh_language(window, cx);
                             this.dismiss(window, cx);
                         }
                         this.notice.clear();
+                        this.sync_saved_position(cx);
                     }
                     Err(mut error) => {
+                        this.sync_saved_position(cx);
                         if from_form
                             && this.desktop.active_binding() != previous_binding.as_deref()
                             && let Err(rollback) =
@@ -731,17 +909,20 @@ impl Panel {
 
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_user_resize(window);
         let running = self.session.active_key().is_some();
         let pending = self
             .draft_images
             .iter()
             .any(|image| image.prepared.is_none());
         use gpui_kit::assets::IconName as Glyph;
+        use gpui_kit::component::button::ButtonCustomVariant;
         let locale = self.locale;
         let weak = cx.weak_entity();
         let mut root = div()
             .id("panel")
             .key_context("AssistantPanel")
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -762,7 +943,8 @@ impl Render for Panel {
             .on_action(cx.listener(|this, _: &Escape, window, cx| this.dismiss(window, cx)))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| this.dismiss(window, cx)))
             .on_action(cx.listener(|this, _: &NewSession, window, cx| this.new_session(window, cx)))
-            .on_action(cx.listener(|this, _: &Stop, _, cx| this.stop(cx)));
+            .on_action(cx.listener(|this, _: &Stop, _, cx| this.stop(cx)))
+            .on_action(cx.listener(|this, _: &TogglePin, _, cx| this.toggle_pin(cx)));
 
         // Render one surface so chat controls cannot paint or receive clicks over the preview.
         if let Some(id) = self.preview
@@ -800,11 +982,10 @@ impl Render for Panel {
                         .flex_1()
                         .min_h_0()
                         .object_fit(ObjectFit::Contain),
-                );
+                )
+                .child(resize_corner());
         }
         if self.settings_open {
-            use gpui_kit::component::button::ButtonCustomVariant;
-
             let locale = self.locale;
             let card = || {
                 div()
@@ -946,28 +1127,32 @@ impl Render for Panel {
                     ),
                 ];
                 access = access
-                    .child(div().flex().gap_2().children(presets.into_iter().map(
-                        |(id, name, url, model, active)| {
-                            Button::new(id)
-                                .small()
-                                .rounded(px(16.))
-                                .label(name)
-                                .custom(if active { mint } else { plain })
-                                .when(!self.saving && !running, |button| {
-                                    button.bg(rgb(if active { 0x1e3936 } else { 0x121417 }))
-                                })
-                                .disabled(running || self.saving)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    if !active {
-                                        this.preset_provider(url, model, window, cx);
-                                    }
-                                    if url.is_empty() {
-                                        this.provider_url
-                                            .update(cx, |input, cx| input.focus(window, cx));
-                                    }
-                                }))
-                        },
-                    )))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .children(presets.into_iter().map(|(id, name, url, model, active)| {
+                                Button::new(id)
+                                    .small()
+                                    .rounded(px(16.))
+                                    .label(name)
+                                    .custom(if active { mint } else { plain })
+                                    .when(!self.saving && !running, |button| {
+                                        button.bg(rgb(if active { 0x1e3936 } else { 0x121417 }))
+                                    })
+                                    .disabled(running || self.saving)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        if !active {
+                                            this.preset_provider(url, model, window, cx);
+                                        }
+                                        if url.is_empty() {
+                                            this.provider_url
+                                                .update(cx, |input, cx| input.focus(window, cx));
+                                        }
+                                    }))
+                            })),
+                    )
                     .child(field(
                         locale.text("接口地址", "API endpoint"),
                         &self.provider_url,
@@ -1034,9 +1219,10 @@ impl Render for Panel {
                                 .child(
                                     div()
                                         .flex()
+                                        .flex_wrap()
                                         .justify_between()
                                         .items_center()
-                                        .gap_3()
+                                        .gap_2()
                                         .child(
                                             div()
                                                 .text_xs()
@@ -1044,7 +1230,7 @@ impl Render for Panel {
                                                 .child(locale.text("呼出面板", "Global shortcut")),
                                         )
                                         .child(
-                                            div().w(px(190.)).child(
+                                            div().w(px(190.)).max_w_full().child(
                                                 Input::new(&self.hotkey_input)
                                                     .small()
                                                     .disabled(self.saving)
@@ -1057,9 +1243,10 @@ impl Render for Panel {
                                 .child(
                                     div()
                                         .flex()
+                                        .flex_wrap()
                                         .items_center()
                                         .justify_between()
-                                        .gap_3()
+                                        .gap_2()
                                         .child(
                                             div()
                                                 .text_xs()
@@ -1121,6 +1308,68 @@ impl Render for Panel {
                                                     }),
                                                 ),
                                         ),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_2()
+                                        .child(div().text_xs().text_color(rgb(0x9ba3af)).child(
+                                            locale.text("记住窗口位置", "Remember position"),
+                                        ))
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .gap_1()
+                                                .p_1()
+                                                .rounded(px(8.))
+                                                .bg(rgb(0x121417))
+                                                .children(
+                                                    [
+                                                        (
+                                                            "remember-position-on",
+                                                            true,
+                                                            locale.text("开启", "On"),
+                                                        ),
+                                                        (
+                                                            "remember-position-off",
+                                                            false,
+                                                            locale.text("关闭", "Off"),
+                                                        ),
+                                                    ]
+                                                    .into_iter()
+                                                    .map(|(id, enabled, label)| {
+                                                        let active =
+                                                            self.remember_position == enabled;
+                                                        Button::new(id)
+                                                            .small()
+                                                            .rounded(px(6.))
+                                                            .label(label)
+                                                            .custom(if active {
+                                                                selected
+                                                            } else {
+                                                                plain
+                                                            })
+                                                            .when(!self.saving, |button| {
+                                                                button.bg(rgb(if active {
+                                                                    0x242830
+                                                                } else {
+                                                                    0x121417
+                                                                }))
+                                                            })
+                                                            .disabled(self.saving)
+                                                            .on_click(cx.listener(
+                                                                move |this, _, _, cx| {
+                                                                    this.remember_position =
+                                                                        enabled;
+                                                                    cx.notify();
+                                                                },
+                                                            ))
+                                                    }),
+                                                ),
+                                        ),
                                 ),
                         ),
                 )
@@ -1133,12 +1382,14 @@ impl Render for Panel {
                         .child(
                             div()
                                 .flex_1()
+                                .min_w_0()
                                 .text_xs()
                                 .text_color(rgb(0xe5a93b))
                                 .child(locale.message(&self.notice)),
                         )
                         .child(
                             Button::new("cancel-settings")
+                                .flex_shrink_0()
                                 .small()
                                 .ghost()
                                 .label(locale.text("取消", "Cancel"))
@@ -1149,6 +1400,7 @@ impl Render for Panel {
                         )
                         .child(
                             Button::new("save-settings")
+                                .flex_shrink_0()
                                 .small()
                                 .rounded(px(16.))
                                 .custom(white)
@@ -1166,7 +1418,8 @@ impl Render for Panel {
                                     this.save_settings(window, cx)
                                 })),
                         ),
-                );
+                )
+                .child(resize_corner());
         }
         let menu_owner = cx.weak_entity();
         let focus_owner = menu_owner.clone();
@@ -1176,16 +1429,19 @@ impl Render for Panel {
         };
         let choices = self.settings.model_choices();
         let default_model = locale.text("Codex 默认模型", "Codex default");
+        let viewport_w = window.viewport_size().width;
+        let picker_max_w = (viewport_w - px(180.)).clamp(px(120.), px(340.));
         let picker = Button::new("model-picker")
             .ghost()
             .small()
+            .min_w_0()
             .rounded(px(14.))
             .bg(rgb(0x242830))
             .text_color(rgb(0xf0f2f5))
             .text_size(px(12.))
             .font_family("Menlo")
             .h(px(28.))
-            .max_w(px(280.))
+            .max_w(picker_max_w)
             .icon(gpui_kit::component::Icon::new(Glyph::Dot).text_color(rgb(0x38d9b8)))
             .label(if current_model.is_empty() {
                 default_model.into()
@@ -1197,12 +1453,14 @@ impl Render for Panel {
             .disabled(running || self.saving)
             .dropdown_menu_with_anchor(Anchor::BottomLeft, move |mut menu, window, _| {
                 // Keep the panel header and bottom toolbar clear, even on a small display.
-                let available = (window.viewport_size().height - px(96.)).clamp(px(46.), px(300.));
+                let available = (window.viewport_size().height - px(96.)).clamp(px(46.), px(360.));
+                let max_w = (window.viewport_size().width - px(48.)).clamp(px(220.), px(360.));
+                let min_w = px(224.).min(max_w);
                 // The heading, divider, and menu padding occupy about 44 pt in addition to the rows.
                 let needs_scroll = px(44. + (choices.len() + 1) as f32 * 34.) > available;
                 menu = menu
-                    .min_w(px(224.))
-                    .max_w(px(340.))
+                    .min_w(min_w)
+                    .max_w(max_w)
                     .max_h(available)
                     .scrollable(needs_scroll)
                     .check_side(gpui_kit::component::Side::Left)
@@ -1280,31 +1538,75 @@ impl Render for Panel {
                 }
             });
         let has_turns = self.session.current_run().is_some();
+        let compact = !(self.answers_expanded && has_turns);
+        let short = window.viewport_size().height < px(ATTACHMENT_HEIGHT)
+            && (!compact || !self.draft_images.is_empty());
+        let tile_size = px(if short { 32. } else { 56. });
+        if self.short_input != short {
+            self.short_input = short;
+            self.input.update(cx, |input, cx| {
+                input.set_rows(if short { 1 } else { 3 }, cx)
+            });
+        }
+        if short {
+            root = root.py_2().gap_1();
+        }
+        let pin_button = if self.pinned {
+            let mint = ButtonCustomVariant::new(cx)
+                .color(rgb(0x1e3936).into())
+                .foreground(rgb(0x38d9b8).into())
+                .hover(rgb(0x274941).into())
+                .active(rgb(0x274941).into());
+            Button::new("toggle-pin")
+                .small()
+                .size(px(28.))
+                .rounded(px(8.))
+                .icon(Glyph::Pin)
+                .custom(mint)
+                .bg(rgb(0x1e3936))
+                .text_color(rgb(0x38d9b8))
+                .tooltip(locale.text("取消固定悬浮（⌘⇧P）", "Unpin window (⌘⇧P)"))
+                .accessibility_label(locale.text("取消固定悬浮", "Unpin window"))
+        } else {
+            chat_icon(
+                "toggle-pin",
+                Glyph::Pin,
+                locale.text("固定悬浮（⌘⇧P）", "Pin on top (⌘⇧P)"),
+            )
+        }
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_pin(cx)));
         root = root.child(
             div()
                 .h(px(32.))
+                .w_full()
+                .min_w_0()
                 .flex_shrink_0()
                 .flex()
                 .items_center()
                 .justify_between()
+                .gap_2()
                 .child(
                     div()
                         .id("drag-handle")
                         .cursor_move()
                         .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
                         .flex()
                         .items_center()
                         .gap_2()
                         .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
-                        .child(img(self.brand.clone()).size(px(16.)))
+                        .child(img(self.brand.clone()).size(px(16.)).flex_shrink_0())
                         .child(
                             div()
+                                .flex_shrink_0()
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child("lvsoso"),
                         )
                         .child(
                             div()
+                                .flex_shrink_0()
                                 .px_1p5()
                                 .py(px(2.))
                                 .rounded_full()
@@ -1312,13 +1614,28 @@ impl Render for Panel {
                                 .text_size(px(11.))
                                 .text_color(rgb(0x9ba3af))
                                 .child(locale.text("临时", "Temporary")),
-                        ),
+                        )
+                        .when(self.pinned, |row| {
+                            row.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .px_1p5()
+                                    .py(px(2.))
+                                    .rounded_full()
+                                    .bg(rgb(0x1e3936))
+                                    .text_size(px(11.))
+                                    .text_color(rgb(0x38d9b8))
+                                    .child(locale.text("已固定", "Pinned")),
+                            )
+                        }),
                 )
                 .child(
                     div()
                         .flex()
+                        .flex_shrink_0()
                         .items_center()
                         .gap_1()
+                        .child(pin_button)
                         .when(has_turns, |row| {
                             let (icon, label) = if self.answers_expanded {
                                 (
@@ -1363,10 +1680,12 @@ impl Render for Panel {
                         ),
                 ),
         );
-        if self.answers_expanded && has_turns {
+        if !compact {
             root = root.child(
                 div()
                     .id("responses")
+                    .w_full()
+                    .min_w_0()
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -1383,15 +1702,13 @@ impl Render for Panel {
         }
         let mut composer = div()
             .id("composer")
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_col()
             .gap_2()
-            .when(self.answers_expanded && has_turns, |card| {
-                card.flex_shrink_0()
-            })
-            .when(!(self.answers_expanded && has_turns), |card| {
-                card.flex_1().min_h_0()
-            })
+            .when(!compact, |card| card.flex_shrink_0())
+            .when(compact, |card| card.flex_1().min_h_0())
             .rounded(px(12.))
             .border_1()
             .border_color(rgb(0x2a2f38))
@@ -1401,13 +1718,14 @@ impl Render for Panel {
             )
             .px_3()
             .py_2p5()
+            .when(short, |card| card.py_1().gap_1())
             .bg(rgb(0x1a1d22));
         if !self.draft_images.is_empty() {
-            composer = composer.child(div().flex().gap_2().flex_shrink_0().children(
+            composer = composer.child(div().flex().flex_wrap().gap_2().flex_shrink_0().children(
                 self.draft_images.iter().map(|attachment| {
                     let id = attachment.id;
                     let mut tile = div()
-                        .size(px(56.))
+                        .size(tile_size)
                         .relative()
                         .overflow_hidden()
                         .rounded(px(8.))
@@ -1422,7 +1740,7 @@ impl Render for Panel {
                                 .accessibility_label(locale.text("预览图片", "Preview image"))
                                 .child(
                                     img(preview.clone())
-                                        .size(px(56.))
+                                        .size(tile_size)
                                         .object_fit(ObjectFit::Cover),
                                 )
                                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -1493,68 +1811,86 @@ impl Render for Panel {
                 .disabled(pending || self.saving)
                 .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
         };
+        let textarea = Textarea::new(&self.input)
+            .appearance(false)
+            .bordered(false)
+            .aria_label(locale.text("问题", "Message"))
+            .text_sm()
+            .when(compact, |area| area.h(relative(1.)))
+            .on_paste(move |item, window, cx| {
+                weak.update(cx, |this, cx| this.paste(item, window, cx))
+                    .unwrap_or(false)
+            });
+        composer = if compact {
+            composer.child(div().flex_1().min_h_0().w_full().child(textarea))
+        } else {
+            composer.child(textarea)
+        };
         root.child(
-            composer
-                .child(
-                    Textarea::new(&self.input)
-                        .appearance(false)
-                        .bordered(false)
-                        .aria_label(locale.text("问题", "Message"))
-                        .text_sm()
-                        .on_paste(move |item, window, cx| {
-                            weak.update(cx, |this, cx| this.paste(item, window, cx))
-                                .unwrap_or(false)
-                        }),
-                )
-                .child(
-                    div()
-                        .mt_auto()
-                        .flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .child(picker)
-                                .child(
-                                    chat_icon(
-                                        "paste-image",
-                                        Glyph::Paperclip,
-                                        locale.text("粘贴剪贴板图片", "Paste image from clipboard"),
-                                    )
-                                    .on_click(cx.listener(
-                                        |this, _, window, cx| {
-                                            let handled = cx
-                                                .read_from_clipboard()
-                                                .is_some_and(|item| this.paste(&item, window, cx));
-                                            if !handled {
-                                                this.notice =
-                                                    "剪贴板中没有图片。请先复制图片或截图。".into();
-                                            }
-                                            this.input
-                                                .update(cx, |input, cx| input.focus(window, cx));
-                                            cx.notify();
-                                        },
-                                    )),
+            composer.child(
+                div()
+                    .mt_auto()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_1()
+                            .child(picker)
+                            .child(
+                                chat_icon(
+                                    "paste-image",
+                                    Glyph::Paperclip,
+                                    locale.text("粘贴剪贴板图片", "Paste image from clipboard"),
                                 )
-                                .child(
-                                    chat_icon(
-                                        "voice",
-                                        Glyph::Mic,
-                                        locale
-                                            .text("语音输入尚未开放", "Voice input is unavailable"),
-                                    )
-                                    .text_color(rgb(0x646c79))
-                                    .disabled(true),
-                                ),
-                        )
-                        .child(primary.rounded(px(16.)).size(px(28.))),
-                ),
+                                .flex_shrink_0()
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| {
+                                        let handled = cx
+                                            .read_from_clipboard()
+                                            .is_some_and(|item| this.paste(&item, window, cx));
+                                        if !handled {
+                                            this.notice =
+                                                "剪贴板中没有图片。请先复制图片或截图。".into();
+                                        }
+                                        this.input.update(cx, |input, cx| input.focus(window, cx));
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                            .child(
+                                chat_icon(
+                                    "voice",
+                                    Glyph::Mic,
+                                    locale.text("语音输入尚未开放", "Voice input is unavailable"),
+                                )
+                                .flex_shrink_0()
+                                .text_color(rgb(0x646c79))
+                                .disabled(true),
+                            ),
+                    )
+                    .child(primary.flex_shrink_0().rounded(px(16.)).size(px(28.))),
+            ),
         )
+        .child(resize_corner())
     }
+}
+
+/// Quiet visual affordance in the outer corner margin; AppKit handles native corner drags.
+fn resize_corner() -> Div {
+    div().absolute().bottom(px(3.)).right(px(3.)).child(
+        gpui_kit::component::Icon::new(gpui_kit::assets::IconName::ResizeCorner)
+            .size(px(10.))
+            .text_color(rgb(0x464e5b)),
+    )
 }
 
 /// Render a keyboard-accessible icon action with the same label for hover and assistive tools.
@@ -1580,7 +1916,13 @@ impl Panel {
         use gpui_kit::assets::IconName as Glyph;
         let locale = self.locale;
         let id = run.key.request_id;
-        let mut turn = div().flex().flex_col().flex_shrink_0().gap_2();
+        let mut turn = div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .gap_2();
         if run.retry_of.is_none() {
             let mut prompt = div()
                 .max_w(relative(0.88))
@@ -1615,7 +1957,7 @@ impl Panel {
                     _ => {}
                 }
             }
-            turn = turn.child(div().flex().justify_end().child(prompt));
+            turn = turn.child(div().w_full().min_w_0().flex().justify_end().child(prompt));
         }
         let mut body = div().flex().flex_1().min_w_0().flex_col().gap_1();
         if run.retry_of.is_some() {
@@ -1723,6 +2065,8 @@ impl Panel {
         }
         turn.child(
             div()
+                .w_full()
+                .min_w_0()
                 .flex()
                 .gap_2()
                 .items_start()

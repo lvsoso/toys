@@ -716,6 +716,222 @@ async fn suite(panel: &Entity<Panel>, cx: &mut AsyncWindowContext, report: &mut 
         panel.new_session(window, cx);
     });
     report.pass();
+
+    report.begin(
+        "pinned panel stays visible on Esc and deactivation while keeping position and subview dismiss",
+    );
+    update(panel, cx, |panel, window, cx| {
+        assert!(!panel.pinned);
+        assert!(panel.native.is_visible());
+        panel.toggle_pin(cx);
+        assert!(panel.pinned);
+        panel.dismiss(window, cx);
+        assert!(
+            panel.native.is_visible(),
+            "Esc in chat must not hide a pinned panel"
+        );
+        panel.handle_deactivation(false, cx);
+        assert!(
+            panel.native.is_visible(),
+            "focus loss must not hide a pinned panel"
+        );
+        // Subviews such as settings still dismiss normally while pinned.
+        panel.settings_open = true;
+        panel.resize(window, cx);
+        panel.dismiss(window, cx);
+        assert!(!panel.settings_open);
+        assert!(panel.native.is_visible());
+        // Re-showing an already visible pinned panel must keep its current position.
+        let (x, y) = panel.native.frame_origin();
+        let moved = (x + 24.0, y);
+        panel.native.set_frame_origin_for_test(moved.0, moved.1);
+        let placed = panel.native.frame_origin();
+        panel.show(window, cx);
+        let after = panel.native.frame_origin();
+        assert!(
+            (after.0 - placed.0).abs() <= 1.0 && (after.1 - placed.1).abs() <= 1.0,
+            "pinned visible panel must not jump position on show: before={placed:?}, after={after:?}"
+        );
+        // Unpinning restores normal Esc hide behavior.
+        panel.toggle_pin(cx);
+        assert!(!panel.pinned);
+        panel.dismiss(window, cx);
+        assert!(!panel.native.is_visible());
+        panel.show(window, cx);
+    });
+    next_frame(cx).await;
+    report.pass();
+
+    report.begin(
+        "native resizable style keeps traffic lights hidden and preserves user corner resize across modes",
+    );
+    let compact_input_h = update(panel, cx, |panel, _, cx| {
+        assert!(
+            panel.native.is_resizable_native(),
+            "native NSWindow must carry NSWindowStyleMask::Resizable"
+        );
+        assert!(
+            panel.native.standard_buttons_hidden(),
+            "traffic lights must remain hidden when Resizable is enabled"
+        );
+        panel.input.read(cx).input_bounds().size.height
+    });
+    // Simulate a user dragging the corner larger in compact mode.
+    update(panel, cx, |panel, window, cx| {
+        panel.native.set_size(720.0, 360.0, 1.0, 1.0);
+        window.bounds_changed(cx);
+        cx.notify();
+    });
+    next_frame(cx).await;
+    next_frame(cx).await;
+    update(panel, cx, |panel, window, cx| {
+        assert_eq!(window.viewport_size().width, gpui_kit::px(720.));
+        assert_eq!(window.viewport_size().height, gpui_kit::px(360.));
+        assert_eq!(panel.custom_width, Some(720.));
+        assert_eq!(panel.custom_compact_height, Some(360.));
+        let tall_input_h = panel.input.read(cx).input_bounds().size.height;
+        assert!(
+            tall_input_h > compact_input_h,
+            "growing compact window should expand textarea height: {tall_input_h:?} <= {compact_input_h:?}"
+        );
+        // Opening settings preserves the user's custom width.
+        panel.settings_open = true;
+        panel.resize(window, cx);
+        assert_eq!(window.viewport_size().width, gpui_kit::px(720.));
+        assert_eq!(window.viewport_size().height, gpui_kit::px(548.));
+        // Returning to compact mode restores the user's custom compact height.
+        panel.dismiss(window, cx);
+        assert_eq!(window.viewport_size().width, gpui_kit::px(720.));
+        assert_eq!(window.viewport_size().height, gpui_kit::px(360.));
+        // Shrinking to minimum size keeps the composer input above the bottom toolbar.
+        panel.native.set_size(
+            super::MIN_PANEL_WIDTH.into(),
+            super::MIN_PANEL_HEIGHT.into(),
+            1.0,
+            1.0,
+        );
+        window.bounds_changed(cx);
+        cx.notify();
+    });
+    next_frame(cx).await;
+    next_frame(cx).await;
+    update(panel, cx, |panel, window, cx| {
+        assert_eq!(
+            window.viewport_size().width,
+            gpui_kit::px(super::MIN_PANEL_WIDTH)
+        );
+        assert_eq!(
+            window.viewport_size().height,
+            gpui_kit::px(super::MIN_PANEL_HEIGHT)
+        );
+        let bounds = panel.input.read(cx).input_bounds();
+        assert!(bounds.size.height > gpui_kit::px(0.));
+        assert!(
+            bounds.origin.y + bounds.size.height + gpui_kit::px(40.)
+                <= window.viewport_size().height
+        );
+    });
+    report.pass();
+
+    report
+        .begin("minimum expanded window keeps the input and send button visible with attachments");
+    update(panel, cx, |panel, window, cx| {
+        panel
+            .session
+            .start(vec![super::ContentBlock::Text("previous".into())])
+            .unwrap();
+        panel.session.cancel();
+        panel.answers_expanded = true;
+        panel.custom_expanded_height = Some(super::MIN_PANEL_HEIGHT);
+        assert!(panel.paste(&png_item(), window, cx));
+        panel.notice = "attachment status".into();
+        panel.resize(window, cx);
+        cx.notify();
+    });
+    wait_for(panel, cx, "short-window thumbnail", |panel, _, _| {
+        panel.draft_images[0].prepared.is_some()
+    })
+    .await;
+    next_frame(cx).await;
+    update(panel, cx, |panel, window, cx| {
+        let bounds = panel.input.read(cx).input_bounds();
+        assert_eq!(
+            window.viewport_size().height,
+            gpui_kit::px(super::MIN_PANEL_HEIGHT)
+        );
+        assert!(bounds.size.height >= gpui_kit::px(16.));
+        assert!(
+            bounds.bottom() + gpui_kit::px(32.) <= window.viewport_size().height,
+            "input and toolbar must fit: {bounds:?}"
+        );
+        panel.new_session(window, cx);
+    });
+    report.pass();
+
+    report.begin(
+        "remember_position restores moved location by default, falls back when off-screen, and recenters when disabled",
+    );
+    update(panel, cx, |panel, window, cx| {
+        assert!(panel.settings.remember_position);
+        assert!(panel.remember_position);
+        assert!(
+            panel.position_directory.is_none(),
+            "smoke must never write settings.json"
+        );
+        // Cancelling settings must discard unsaved remember_position edits.
+        panel.settings_open = true;
+        panel.remember_position = false;
+        panel.dismiss(window, cx);
+        assert!(!panel.settings_open);
+        assert!(panel.remember_position);
+
+        // Move window while visible, hide, then reopen: must restore the moved location.
+        let (orig_x, orig_y) = panel.native.frame_origin();
+        let target = (orig_x + 48.0, orig_y - 28.0);
+        panel.native.set_frame_origin_for_test(target.0, target.1);
+        let moved = panel.native.frame_origin();
+        panel.dismiss(window, cx);
+        assert!(!panel.native.is_visible());
+        assert!(panel.settings.window_position.is_some());
+        panel.show(window, cx);
+        let restored = panel.native.frame_origin();
+        assert!(
+            (restored.0 - moved.0).abs() <= 1.0 && (restored.1 - moved.1).abs() <= 1.0,
+            "reopened panel should stay at moved position: moved={moved:?}, restored={restored:?}"
+        );
+
+        // Unreachable remembered position (e.g. disconnected display) must fall back on-screen.
+        panel.dismiss(window, cx);
+        panel
+            .native
+            .set_remembered_position(Some((99_999.0, 99_999.0)));
+        panel.show(window, cx);
+        let fallback = panel.native.frame_origin();
+        assert!(
+            fallback.0 < 50_000.0 && fallback.1 < 50_000.0,
+            "disconnected-display fallback must stay on screen: {fallback:?}"
+        );
+
+        // Disabling remember_position recenters on cursor screen when reopened.
+        panel.settings.remember_position = false;
+        panel.remember_position = false;
+        let (center_x, center_y) = panel.native.frame_origin();
+        panel
+            .native
+            .set_frame_origin_for_test(center_x + 72.0, center_y - 36.0);
+        let shifted = panel.native.frame_origin();
+        panel.dismiss(window, cx);
+        panel.show(window, cx);
+        let recentered = panel.native.frame_origin();
+        assert!(
+            (recentered.0 - shifted.0).abs() > 10.0 || (recentered.1 - shifted.1).abs() > 10.0,
+            "disabled remember_position should recenter instead of keeping {shifted:?}: got {recentered:?}"
+        );
+        panel.settings.remember_position = true;
+        panel.remember_position = true;
+    });
+    next_frame(cx).await;
+    report.pass();
 }
 
 fn hotkeys(panel: &mut Panel, window: &mut Window, cx: &mut Context<Panel>) {

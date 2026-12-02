@@ -1,6 +1,9 @@
 //! Non-secret settings and the macOS Keychain credential boundary.
 
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -19,11 +22,20 @@ pub enum ConnectionKind {
     Provider,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowPosition {
+    pub x: i32,
+    pub top: i32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub language: Language,
     pub hotkey: String,
+    pub remember_position: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_position: Option<WindowPosition>,
     pub connection: ConnectionKind,
     pub base_url: String,
     pub model: String,
@@ -36,6 +48,8 @@ impl Default for Settings {
         Self {
             language: Language::System,
             hotkey: "Alt+Space".into(),
+            remember_position: true,
+            window_position: None,
             connection: ConnectionKind::Codex,
             base_url: DEEPSEEK_BASE_URL.into(),
             model: DEEPSEEK_MODELS[0].into(),
@@ -183,7 +197,11 @@ pub fn directory() -> Result<PathBuf, String> {
 
 /// Read non-secret preferences; old P0 files receive defaults for new fields.
 pub fn load() -> Result<Option<Settings>, String> {
-    match fs::read(directory()?.join("settings.json")) {
+    load_from(&directory()?)
+}
+
+fn load_from(directory: &Path) -> Result<Option<Settings>, String> {
+    match fs::read(directory.join("settings.json")) {
         Ok(bytes) => serde_json::from_slice(&bytes)
             .map(Some)
             .map_err(|_| "设置格式错误，请重新保存设置。".into()),
@@ -194,8 +212,11 @@ pub fn load() -> Result<Option<Settings>, String> {
 
 /// Atomically replace preferences; credentials are never serialized here.
 pub fn save(settings: &Settings) -> Result<(), String> {
-    let directory = directory()?;
-    fs::create_dir_all(&directory).map_err(|_| "无法创建设置目录。")?;
+    save_to(&directory()?, settings)
+}
+
+fn save_to(directory: &Path, settings: &Settings) -> Result<(), String> {
+    fs::create_dir_all(directory).map_err(|_| "无法创建设置目录。")?;
     let bytes = serde_json::to_vec_pretty(settings).map_err(|_| "无法编码设置。")?;
     fs::write(directory.join("settings.json.tmp"), bytes).map_err(|_| "无法保存设置。")?;
     fs::rename(
@@ -203,6 +224,19 @@ pub fn save(settings: &Settings) -> Result<(), String> {
         directory.join("settings.json"),
     )
     .map_err(|_| "无法替换设置。".into())
+}
+
+/// A window move may change only the position in readable preferences.
+pub fn save_window_position(
+    directory: &Path,
+    position: Option<WindowPosition>,
+) -> Result<(), String> {
+    let mut settings = load_from(directory)?.unwrap_or_default();
+    if settings.remember_position && settings.window_position != position {
+        settings.window_position = position;
+        save_to(directory, &settings)?;
+    }
+    Ok(())
 }
 
 /// Store a user-entered key under its exact destination, never in process arguments.
@@ -239,9 +273,58 @@ mod tests {
     fn p0_settings_upgrade_without_serializing_credentials() {
         let settings: Settings = serde_json::from_str(r#"{"hotkey":"Control+Space"}"#).unwrap();
         assert_eq!(settings.hotkey, "Control+Space");
+        assert!(settings.remember_position);
+        assert_eq!(settings.window_position, None);
         assert_eq!(settings.connection, ConnectionKind::Codex);
-        let json = serde_json::to_value(settings).unwrap();
+        let json = serde_json::to_value(&settings).unwrap();
         assert!(json.get("api_key").is_none());
+        assert!(json.get("window_position").is_none());
+
+        let with_pos = Settings {
+            remember_position: false,
+            window_position: Some(WindowPosition { x: 320, top: 840 }),
+            ..settings
+        };
+        let encoded = serde_json::to_string(&with_pos).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Settings>(&encoded).unwrap(),
+            with_pos
+        );
+    }
+
+    #[test]
+    fn position_save_preserves_unreadable_files_and_newer_preferences() {
+        let directory = std::env::temp_dir().join(format!(
+            "desktop-assistant-position-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&directory).unwrap();
+        let path = directory.join("settings.json");
+        let position = Some(WindowPosition { x: -320, top: 840 });
+
+        fs::write(&path, b"{unfinished").unwrap();
+        assert!(save_window_position(&directory, position).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"{unfinished");
+
+        let mut latest = Settings {
+            model: "newly-selected-model".into(),
+            ..Settings::default()
+        };
+        save_to(&directory, &latest).unwrap();
+        save_window_position(&directory, position).unwrap();
+        latest.window_position = position;
+        assert_eq!(load_from(&directory).unwrap(), Some(latest.clone()));
+
+        latest.remember_position = false;
+        latest.window_position = None;
+        save_to(&directory, &latest).unwrap();
+        save_window_position(&directory, position).unwrap();
+        assert_eq!(load_from(&directory).unwrap(), Some(latest));
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

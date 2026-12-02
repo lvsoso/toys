@@ -39,7 +39,7 @@ bash scripts/package.sh release
 open "dist/Desktop Assistant P0.app"
 ```
 
-Option+Space 呼出/收起；冲突时点击菜单栏的 lvsoso 火花图标打开并更换热键。Enter 发送，Shift+Enter 换行，Esc 收起，Cmd+N 新问题，Cmd+. 停止。当前只有临时模式，退出后不恢复聊天。非敏感配置位于 `~/Library/Application Support/local.desktop-assistant.p0/settings.json`。本地包沿用 P0 名称，只有 ad-hoc 签名，未公证。
+Option+Space 呼出/收起；冲突时点击菜单栏的 lvsoso 火花图标打开并更换热键。Enter 发送，Shift+Enter 换行，Esc 收起，Cmd+N 新问题，Cmd+. 停止。顶栏图钉或 Cmd+Shift+P 可固定面板。拖动窗口边角可以缩放，设置中的「记住窗口位置」默认开启。当前只有临时模式，退出后不恢复聊天。非敏感配置位于 `~/Library/Application Support/local.desktop-assistant.p0/settings.json`。本地包沿用 P0 名称，只有 ad-hoc 签名，未公证。
 
 ### 配置两种接入
 

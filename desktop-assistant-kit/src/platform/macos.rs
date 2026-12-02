@@ -7,7 +7,8 @@ use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSEvent,
     NSFloatingWindowLevel, NSPanel, NSRunningApplication, NSScreen, NSView, NSWindow,
-    NSWindowCollectionBehavior, NSWindowTabbingMode, NSWorkspace,
+    NSWindowButton, NSWindowCollectionBehavior, NSWindowStyleMask, NSWindowTabbingMode,
+    NSWindowTitleVisibility, NSWorkspace,
 };
 use objc2_foundation::{NSLocale, NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -254,11 +255,13 @@ impl Drop for Desktop {
 pub struct PanelWindow {
     window: Retained<NSWindow>,
     prior_app: Option<Retained<NSRunningApplication>>,
+    remembered_top_left: Option<(f64, f64)>,
+    last_programmatic_top_left: Option<(f64, f64)>,
     mtm: MainThreadMarker,
 }
 
 impl PanelWindow {
-    pub fn new(window: &gpui_kit::Window) -> Result<Self, String> {
+    pub fn new(window: &gpui_kit::Window, min_width: f64, min_height: f64) -> Result<Self, String> {
         let mtm = main_thread()?;
         // Use the trait explicitly: GPUI also has an unrelated inherent method
         // named window_handle that returns its logical AnyWindowHandle.
@@ -272,6 +275,24 @@ impl PanelWindow {
         let window = view
             .window()
             .ok_or_else(|| "GPUI 的 NSView 尚未连接到 NSWindow".to_string())?;
+        // GPUI omits NSWindowStyleMask::Resizable when titlebar is None. Add it on the
+        // existing Titled | FullSizeContentView mask so macOS keeps native corners, IME
+        // routing, and full edge/corner drag resizing without showing traffic lights.
+        window.setStyleMask(window.styleMask() | NSWindowStyleMask::Resizable);
+        window.setTitlebarAppearsTransparent(true);
+        window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
+        for button in [
+            NSWindowButton::CloseButton,
+            NSWindowButton::MiniaturizeButton,
+            NSWindowButton::ZoomButton,
+        ] {
+            if let Some(control) = window.standardWindowButton(button) {
+                control.setHidden(true);
+            }
+        }
+        if min_width.is_finite() && min_height.is_finite() && min_width > 0.0 && min_height > 0.0 {
+            window.setContentMinSize(NSSize::new(min_width, min_height));
+        }
         window.setLevel(NSFloatingWindowLevel);
         window.setCollectionBehavior(
             NSWindowCollectionBehavior::CanJoinAllSpaces
@@ -285,13 +306,42 @@ impl PanelWindow {
         Ok(Self {
             window,
             prior_app: None,
+            remembered_top_left: None,
+            last_programmatic_top_left: None,
             mtm,
         })
     }
 
-    /// Show on the screen containing the cursor, using AppKit logical points
+    pub fn set_remembered_position(&mut self, position: Option<(f64, f64)>) {
+        self.remembered_top_left = position.filter(|(x, top)| x.is_finite() && top.is_finite());
+    }
+
+    /// Record the window's top-left corner when the user moved it since the last programmatic placement.
+    pub fn capture_moved_position(&mut self) -> Option<(f64, f64)> {
+        if !self.is_visible() {
+            return self.remembered_top_left;
+        }
+        let current = self.current_top_left();
+        if let Some(previous) = self.last_programmatic_top_left
+            && ((current.0 - previous.0).abs() > 1.0 || (current.1 - previous.1).abs() > 1.0)
+        {
+            self.remembered_top_left = Some(current);
+            self.last_programmatic_top_left = Some(current);
+        }
+        self.remembered_top_left
+    }
+
+    fn current_top_left(&self) -> (f64, f64) {
+        let frame = self.window.frame();
+        (frame.origin.x, frame.origin.y + frame.size.height)
+    }
+
+    /// Show on the remembered location (when enabled and its display is still connected)
+    /// or centered on the screen containing the cursor, using AppKit logical points
     /// (origin at bottom left, including negative display coordinates).
-    pub fn show(&mut self) {
+    /// When the panel is already visible (for example, pinned on screen), keep its
+    /// current position instead of jumping back to the center of the cursor display.
+    pub fn show(&mut self, remember_position: bool) {
         if let Some(app) = NSWorkspace::sharedWorkspace().frontmostApplication()
             && app.processIdentifier()
                 != NSRunningApplication::currentApplication().processIdentifier()
@@ -301,7 +351,35 @@ impl PanelWindow {
         }
         // Repeated show calls while already active must not replace prior_app
         // with our own process, otherwise explicit hide cannot restore focus.
-        if let Some(screen) = cursor_screen(self.mtm).or_else(|| self.window.screen()) {
+        if self.is_visible() {
+            self.capture_moved_position();
+            if let Some(screen) = self.window.screen().or_else(|| cursor_screen(self.mtm)) {
+                let visible = screen.visibleFrame();
+                if usable_frame(visible) {
+                    let current = self.window.frame();
+                    let fitted = fit_frame(current, visible);
+                    if fitted != current {
+                        self.window.setFrame_display(fitted, true);
+                    }
+                }
+            }
+        } else if remember_position
+            && let Some((x, top)) = self.remembered_top_left
+            && let Some(screen) = screen_for_top_left(self.mtm, x, top)
+        {
+            let visible = screen.visibleFrame();
+            if usable_frame(visible) {
+                let mut frame = self.window.frame();
+                frame.origin.x = x;
+                frame.origin.y = top - frame.size.height;
+                frame = fit_frame(frame, visible);
+                if frame.size != self.window.frame().size {
+                    self.window.setFrame_display(frame, true);
+                } else {
+                    self.window.setFrameOrigin(frame.origin);
+                }
+            }
+        } else if let Some(screen) = cursor_screen(self.mtm).or_else(|| self.window.screen()) {
             let visible = screen.visibleFrame();
             if usable_frame(visible) {
                 let mut frame = self.window.frame();
@@ -319,6 +397,7 @@ impl PanelWindow {
                 }
             }
         }
+        self.last_programmatic_top_left = Some(self.current_top_left());
         // This older API also works on pre-macOS-14 systems. Activation is
         // still an OS request, not a guarantee of immediately receiving focus.
         #[allow(deprecated)]
@@ -329,6 +408,7 @@ impl PanelWindow {
     /// Pass true only for explicit user hiding (hotkey/Esc). A focus-loss hide
     /// must pass false, so a newly selected application never loses focus.
     pub fn hide(&mut self, restore_focus: bool) {
+        self.capture_moved_position();
         let restore = restore_focus && self.is_visible() && self.is_app_active();
         self.window.orderOut(None);
         if let Some(prior) = self.prior_app.take() {
@@ -354,12 +434,14 @@ impl PanelWindow {
     }
 
     /// Resize the outer window in logical points, keeping its top-left corner
-    /// when possible. Both dimensions are capped at 80% of the visible screen.
+    /// when possible. Default sizes are capped at 80% of the visible screen;
+    /// user-resized dimensions may extend up to the visible screen area.
     /// Invalid sizes are ignored. The UI can instead resize through GPUI.
-    pub fn set_size(&mut self, width: f64, height: f64) {
+    pub fn set_size(&mut self, width: f64, height: f64, width_cap: f64, height_cap: f64) {
         if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
             return;
         }
+        self.capture_moved_position();
         let Some(screen) = self.window.screen().or_else(|| cursor_screen(self.mtm)) else {
             return;
         };
@@ -368,13 +450,52 @@ impl PanelWindow {
             return;
         }
         let old = self.window.frame();
-        let size = NSSize::new(
-            width.min(visible.size.width * 0.8),
-            height.min(visible.size.height * 0.8),
-        );
+        let max_w = visible.size.width * width_cap.clamp(0.1, 1.0);
+        let max_h = visible.size.height * height_cap.clamp(0.1, 1.0);
+        let size = NSSize::new(width.min(max_w), height.min(max_h));
         let origin = NSPoint::new(old.origin.x, old.origin.y + old.size.height - size.height);
         self.window
             .setFrame_display(fit_frame(NSRect::new(origin, size), visible), true);
+        if self.is_visible() {
+            self.last_programmatic_top_left = Some(self.current_top_left());
+        }
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn is_resizable_native(&self) -> bool {
+        self.window
+            .styleMask()
+            .contains(NSWindowStyleMask::Resizable)
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn standard_buttons_hidden(&self) -> bool {
+        [
+            NSWindowButton::CloseButton,
+            NSWindowButton::MiniaturizeButton,
+            NSWindowButton::ZoomButton,
+        ]
+        .into_iter()
+        .all(|button| {
+            self.window
+                .standardWindowButton(button)
+                .is_none_or(|control| control.isHidden())
+        })
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn frame_origin(&self) -> (f64, f64) {
+        let origin = self.window.frame().origin;
+        (origin.x, origin.y)
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn set_frame_origin_for_test(&mut self, x: f64, y: f64) {
+        self.window.setFrameOrigin(NSPoint::new(x, y));
     }
 }
 
@@ -412,20 +533,35 @@ fn activate_running_app(app: &NSRunningApplication) -> bool {
     app.activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps)
 }
 
+/// Use half-open screen bounds so a point on a shared edge belongs to one display.
+fn screen_contains(frame: NSRect, point: NSPoint) -> bool {
+    point.x >= frame.origin.x
+        && point.x < frame.origin.x + frame.size.width
+        && point.y >= frame.origin.y
+        && point.y < frame.origin.y + frame.size.height
+}
+
+fn screen_for_top_left(mtm: MainThreadMarker, x: f64, top: f64) -> Option<Retained<NSScreen>> {
+    let screens = NSScreen::screens(mtm);
+    // Probe the top-left corner first, then a point slightly inside the header so a
+    // window snapped flush against a display edge still resolves to its display.
+    screens
+        .iter()
+        .find(|screen| screen_contains(screen.frame(), NSPoint::new(x, top - 1.0)))
+        .or_else(|| {
+            screens
+                .iter()
+                .find(|screen| screen_contains(screen.frame(), NSPoint::new(x + 40.0, top - 16.0)))
+        })
+}
+
 fn cursor_screen(mtm: MainThreadMarker) -> Option<Retained<NSScreen>> {
     let cursor = NSEvent::mouseLocation();
     let screens = NSScreen::screens(mtm);
     screens
         .iter()
-        .find(|screen| {
-            // Use frame to select even when the cursor is over the menu/Dock;
-            // visibleFrame is used only for the eventual window placement.
-            let frame = screen.frame();
-            cursor.x >= frame.origin.x
-                && cursor.x < frame.origin.x + frame.size.width
-                && cursor.y >= frame.origin.y
-                && cursor.y < frame.origin.y + frame.size.height
-        })
+        // The menu bar and Dock are part of the display for this lookup.
+        .find(|screen| screen_contains(screen.frame(), cursor))
         .or_else(|| NSScreen::mainScreen(mtm))
         .or_else(|| screens.firstObject())
 }
@@ -451,4 +587,21 @@ fn fit_frame(mut frame: NSRect, visible: NSRect) -> NSRect {
         visible.origin.y + visible.size.height - frame.size.height,
     );
     frame
+}
+
+/// A panel restored flush to an adjacent display stays on that display.
+#[test]
+fn adjacent_screens_have_unambiguous_edges() {
+    let size = NSSize::new(1440.0, 900.0);
+    let main = NSRect::new(NSPoint::new(0.0, 0.0), size);
+    let right = NSRect::new(NSPoint::new(1440.0, 0.0), size);
+    let below = NSRect::new(NSPoint::new(0.0, -900.0), size);
+
+    let right_edge = NSPoint::new(1440.0, 300.0);
+    assert!(!screen_contains(main, right_edge));
+    assert!(screen_contains(right, right_edge));
+
+    let lower_edge = NSPoint::new(700.0, 0.0);
+    assert!(!screen_contains(below, lower_edge));
+    assert!(screen_contains(main, lower_edge));
 }
